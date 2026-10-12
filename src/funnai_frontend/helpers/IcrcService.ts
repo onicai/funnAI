@@ -269,15 +269,15 @@ export class IcrcService {
         : 0n;
       const totalAmount = payAmount + tokenFee;
 
-      // Check current allowance
-      const currentAllowance = allowanceStore.getAllowance(
-        token.canister_id,
-        storeState.principal.toString(),
-        spender,
+      // The cached allowance goes stale when the spender pulls funds, so ask the ledger
+      const currentAllowance = await this.checkIcrc2Allowance(
+        token,
+        storeState.principal,
+        Principal.fromText(spender),
       );
 
-      if (currentAllowance && currentAllowance.amount >= totalAmount) {
-        return currentAllowance.amount;
+      if (currentAllowance >= totalAmount) {
+        return currentAllowance;
       }
 
       const approveArgs = {
