@@ -39,7 +39,7 @@ builds print it.
 | ShareService controller | `rilmv-caaaa-aaaaa-qandq-cai` | PoAIW `c69ed39` (B)       | ce262a7b1167a86204d4f80273b05b7b299df852a99e6c3134e1f22dd41199d7 |
 | Token Ledger (FUNNAI)   | `vpyot-zqaaa-aaaaa-qavaq-cai` | DFINITY release (D)       | 3b03d1bb1145edbcd11101ab2788517bc0f427c3bd7b342b9e3e7f42e29d5822 |
 | Token Index             | `mziuv-biaaa-aaaaa-qccrq-cai` | DFINITY release (D)       | e155db9d06b6147ece4f9defe599844f132a7db21693265671aa6ac60912935f |
-| Frontend                | `vizih-uiaaa-aaaaa-qavaa-cai` | funnAI `274e912` (E)      | see E: verify the assets, not the module hash                    |
+| Frontend                | `vizih-uiaaa-aaaaa-qavaa-cai` | funnAI `3dd3932` (E)      | see E: verify the assets, not the module hash                    |
 | Backend                 | `6wp2z-paaaa-aaaaa-qau7q-cai` | funnAI `274e912` (E)      | 9fca8da6b78fe5c4aa0957596c28c32ebe90bdb16573c64880809577aca688cb |
 
 ### LLM canisters
@@ -136,7 +136,7 @@ curl -sL https://github.com/dfinity/ic/releases/download/ledger-suite-icrc-2025-
 ### E. Frontend and Backend
 
 ```bash
-git clone https://github.com/onicai/funnAI.git && cd funnAI && git checkout 274e912
+git clone https://github.com/onicai/funnAI.git && cd funnAI && git checkout 3dd3932
 cd src/funnai_backend
 make docker-build-base
 make docker-verify-wasm VERIFY_NETWORK=prd   # MATCH / MISMATCH
@@ -148,3 +148,7 @@ make docker-verify-frontend VERIFY_NETWORK=prd
 The frontend is an asset canister. Its module hash is DFINITY's stock asset-canister wasm
 and says nothing about the UI. `docker-verify-frontend` builds `dist/` and checks that every
 file is served bit for bit at https://vizih-uiaaa-aaaaa-qavaa-cai.icp0.io.
+
+The backend is unchanged since `274e912`, so `3dd3932` reproduces it too.
+
+Frontend `out/dist.fingerprint` at `3dd3932`: `433e347496bb9c5f30af25db40859041c02a13328fc3e5c5f8c168ae8cf3b354`
