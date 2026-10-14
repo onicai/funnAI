@@ -269,15 +269,19 @@ export class IcrcService {
         : 0n;
       const totalAmount = payAmount + tokenFee;
 
-      // Check current allowance
-      const currentAllowance = allowanceStore.getAllowance(
-        token.canister_id,
-        storeState.principal.toString(),
-        spender,
+      // The cached allowance goes stale when the spender pulls funds, so ask the ledger
+      const current = await this.checkIcrc2Allowance(
+        token,
+        storeState.principal,
+        Principal.fromText(spender),
       );
+      // Must outlive the spender's pull, e.g. the marketplace's 2-minute reservation
+      const minExpiresAt = BigInt(Date.now() + 1000 * 60 * 10) * BigInt(1000000);
+      const lastsLongEnough =
+        current.expiresAt === null || current.expiresAt > minExpiresAt;
 
-      if (currentAllowance && currentAllowance.amount >= totalAmount) {
-        return currentAllowance.amount;
+      if (lastsLongEnough && current.allowance >= totalAmount) {
+        return current.allowance;
       }
 
       const approveArgs = {
@@ -333,7 +337,7 @@ export class IcrcService {
     token: FE.Token,
     owner: Principal,
     spender: Principal,
-  ): Promise<bigint> {
+  ): Promise<{ allowance: bigint; expiresAt: bigint | null }> {
     try {
       const actor = await store.getActor(token.canister_id, canisterIDLs.icrc2, {
         anon: true,
@@ -354,8 +358,12 @@ export class IcrcService {
         amount: BigInt(result.allowance),
         timestamp: Date.now(),
       });
-      //@ts-ignore
-      return BigInt(result.allowance);
+      return {
+        //@ts-ignore
+        allowance: BigInt(result.allowance),
+        //@ts-ignore
+        expiresAt: result.expires_at.length > 0 ? BigInt(result.expires_at[0]) : null,
+      };
     } catch (error) {
       this.handleError("checkIcrc2Allowance", error);
     }

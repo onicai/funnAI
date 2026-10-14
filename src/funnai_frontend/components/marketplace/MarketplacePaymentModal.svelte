@@ -199,7 +199,7 @@
       
       const approveResult = await IcrcService.checkAndRequestIcrc2Allowances(
         ICP_TOKEN,
-        totalWithFee,
+        priceE8s,
         canisterIds.gameStateCanisterId
       );
       
