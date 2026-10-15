@@ -184,3 +184,7 @@ scripts/burn_tokens_cache.json
 scripts/burn_tokens_prd.json
 
 scripts/mint_tokens_ic.json
+
+# Local mainnet deploy identity and cross-repo handoffs
+.icp-identity
+_handoff/
