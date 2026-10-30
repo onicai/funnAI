@@ -29,7 +29,7 @@ builds print it.
 
 | canister                | canister-id                   | source                    | module hash                                                      |
 | ----------------------- | ----------------------------- | ------------------------- | ---------------------------------------------------------------- |
-| GameState               | `r5m5y-diaaa-aaaaa-qanaa-cai` | PoAIW `c69ed39` (A)       | e26a6419dbcfc98e1eff40c02cd10916cead203dff25814a779421efabf55d71 |
+| GameState               | `r5m5y-diaaa-aaaaa-qanaa-cai` | PoAIW `75984c1` (A)       | 43f9f21866b7ead64e31b473b4f8edd9e7579026dda5c56f63d6c25d3b0ffbf6 |
 | Challenger              | `rtoqq-yyaaa-aaaaa-qanba-cai` | PoAIW `c69ed39` (A)       | 47f386b76144ef1a0fccd20608c099de7c83480a9a7e87a8ae1fa64b10f97db1 |
 | Judge                   | `qmgdh-3aaaa-aaaaa-qanfq-cai` | PoAIW `c69ed39` (A)       | 24ade07da97f8e6026c15b150f81e6486360025fc846cf2eefa74bb195f7edd6 |
 | mAInerCreator           | `r2n3m-oqaaa-aaaaa-qanaq-cai` | PoAIW `c69ed39` (A)       | 6441d67f73af48d06e06106db1ce6f23eaf7d7c7782f352accead7a9a622d52d |
@@ -73,6 +73,7 @@ Source repositories:
 | repo                                         | commit                                     |
 | -------------------------------------------- | ------------------------------------------ |
 | https://github.com/onicai/PoAIW              | `c69ed39e370529ff3348f00b53d0ce6a542e0ced` |
+| https://github.com/onicai/PoAIW (GameState)  | `75984c1d9787f81a80a9ad72df89c3a622c55e54` |
 | https://github.com/onicai/funnAI             | `274e9123d5e533f85c215b0b0f4e5dc5cc3b283c` |
 | https://github.com/onicai/llama_cpp_canister | tag `v0.17.0-repro` (`2e568e5`)            |
 
@@ -84,6 +85,9 @@ cd src/GameState            # or Challenger, Judge, mAInerCreator, Treasury, Arc
 make docker-build-base      # once; the shared toolchain image
 make docker-verify-wasm VERIFY_NETWORK=prd   # builds, reads the deployed hash, prints MATCH / MISMATCH
 ```
+
+GameState is built from `75984c1` (release-21, `buyCycles`): `git checkout 75984c1` before
+`cd src/GameState`. Verified 2026-10-30.
 
 ### B. mAIner wasm (ShareService controller and every ShareAgent)
 
