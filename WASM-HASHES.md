@@ -29,7 +29,7 @@ builds print it.
 
 | canister                | canister-id                   | source                    | module hash                                                      |
 | ----------------------- | ----------------------------- | ------------------------- | ---------------------------------------------------------------- |
-| GameState               | `r5m5y-diaaa-aaaaa-qanaa-cai` | PoAIW `c69ed39` (A)       | e26a6419dbcfc98e1eff40c02cd10916cead203dff25814a779421efabf55d71 |
+| GameState               | `r5m5y-diaaa-aaaaa-qanaa-cai` | PoAIW `75984c1` (A)       | 43f9f21866b7ead64e31b473b4f8edd9e7579026dda5c56f63d6c25d3b0ffbf6 |
 | Challenger              | `rtoqq-yyaaa-aaaaa-qanba-cai` | PoAIW `c69ed39` (A)       | 47f386b76144ef1a0fccd20608c099de7c83480a9a7e87a8ae1fa64b10f97db1 |
 | Judge                   | `qmgdh-3aaaa-aaaaa-qanfq-cai` | PoAIW `c69ed39` (A)       | 24ade07da97f8e6026c15b150f81e6486360025fc846cf2eefa74bb195f7edd6 |
 | mAInerCreator           | `r2n3m-oqaaa-aaaaa-qanaq-cai` | PoAIW `c69ed39` (A)       | 6441d67f73af48d06e06106db1ce6f23eaf7d7c7782f352accead7a9a622d52d |
@@ -39,7 +39,7 @@ builds print it.
 | ShareService controller | `rilmv-caaaa-aaaaa-qandq-cai` | PoAIW `c69ed39` (B)       | ce262a7b1167a86204d4f80273b05b7b299df852a99e6c3134e1f22dd41199d7 |
 | Token Ledger (FUNNAI)   | `vpyot-zqaaa-aaaaa-qavaq-cai` | DFINITY release (D)       | 3b03d1bb1145edbcd11101ab2788517bc0f427c3bd7b342b9e3e7f42e29d5822 |
 | Token Index             | `mziuv-biaaa-aaaaa-qccrq-cai` | DFINITY release (D)       | e155db9d06b6147ece4f9defe599844f132a7db21693265671aa6ac60912935f |
-| Frontend                | `vizih-uiaaa-aaaaa-qavaa-cai` | funnAI `274e912` (E)      | see E: verify the assets, not the module hash                    |
+| Frontend                | `vizih-uiaaa-aaaaa-qavaa-cai` | funnAI `3dd3932` (E)      | see E: verify the assets, not the module hash                    |
 | Backend                 | `6wp2z-paaaa-aaaaa-qau7q-cai` | funnAI `274e912` (E)      | 9fca8da6b78fe5c4aa0957596c28c32ebe90bdb16573c64880809577aca688cb |
 
 ### LLM canisters
@@ -73,6 +73,7 @@ Source repositories:
 | repo                                         | commit                                     |
 | -------------------------------------------- | ------------------------------------------ |
 | https://github.com/onicai/PoAIW              | `c69ed39e370529ff3348f00b53d0ce6a542e0ced` |
+| https://github.com/onicai/PoAIW (GameState)  | `75984c1d9787f81a80a9ad72df89c3a622c55e54` |
 | https://github.com/onicai/funnAI             | `274e9123d5e533f85c215b0b0f4e5dc5cc3b283c` |
 | https://github.com/onicai/llama_cpp_canister | tag `v0.17.0-repro` (`2e568e5`)            |
 
@@ -84,6 +85,9 @@ cd src/GameState            # or Challenger, Judge, mAInerCreator, Treasury, Arc
 make docker-build-base      # once; the shared toolchain image
 make docker-verify-wasm VERIFY_NETWORK=prd   # builds, reads the deployed hash, prints MATCH / MISMATCH
 ```
+
+GameState is built from `75984c1` (release-21, `buyCycles`): `git checkout 75984c1` before
+`cd src/GameState`. Verified 2026-10-30.
 
 ### B. mAIner wasm (ShareService controller and every ShareAgent)
 
@@ -136,7 +140,7 @@ curl -sL https://github.com/dfinity/ic/releases/download/ledger-suite-icrc-2025-
 ### E. Frontend and Backend
 
 ```bash
-git clone https://github.com/onicai/funnAI.git && cd funnAI && git checkout 274e912
+git clone https://github.com/onicai/funnAI.git && cd funnAI && git checkout 3dd3932
 cd src/funnai_backend
 make docker-build-base
 make docker-verify-wasm VERIFY_NETWORK=prd   # MATCH / MISMATCH
@@ -148,3 +152,7 @@ make docker-verify-frontend VERIFY_NETWORK=prd
 The frontend is an asset canister. Its module hash is DFINITY's stock asset-canister wasm
 and says nothing about the UI. `docker-verify-frontend` builds `dist/` and checks that every
 file is served bit for bit at https://vizih-uiaaa-aaaaa-qavaa-cai.icp0.io.
+
+The backend is unchanged since `274e912`, so `3dd3932` reproduces it too.
+
+Frontend `out/dist.fingerprint` at `3dd3932`: `433e347496bb9c5f30af25db40859041c02a13328fc3e5c5f8c168ae8cf3b354`
