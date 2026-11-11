@@ -86,8 +86,25 @@ mops install
 make docker-build-base # Optional. Once built for one PoAIW canister, no rebuild needed for others.
 make docker-build-wasm
 
+# Check that the new wasm upgrades without a migration and keeps the interface backward compatible.
+# The deployed stable-types metadata is only readable by a controller.
+STATE_DIR=/tmp/gamestate-upgrade-$NETWORK-$(date +%Y%m%d-%H%M)
+mkdir -p $STATE_DIR/before $STATE_DIR/after
+dfx canister --network $NETWORK metadata $SUBNET_0_1_GAMESTATE motoko:stable-types > $STATE_DIR/deployed.most
+dfx canister --network $NETWORK metadata $SUBNET_0_1_GAMESTATE candid:service > $STATE_DIR/deployed.did
+$(dfx cache show)/moc --stable-compatible $STATE_DIR/deployed.most out/game_state_canister.most && echo "STABLE-COMPATIBLE"
+didc check out/game_state_canister.did $STATE_DIR/deployed.did && echo "CANDID-COMPATIBLE"
+# -> Both must print. Otherwise STOP: the upgrade would need a migration or break callers.
+
+# Save the state before the upgrade: every query method without arguments.
+# The protocol is paused and the timers are stopped, so the state should not change by itself.
+perl -0777 -ne 'while(/^\s*(\w+)\s*:\s*\(\s*\)\s*->\s*(\((?:[^()]++|(?2))*\))\s*(?:composite_)?query\s*;/mg){print "$1\n"}' $STATE_DIR/deployed.did > $STATE_DIR/methods.txt
+for m in $(cat $STATE_DIR/methods.txt); do dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE $m '()' > $STATE_DIR/before/$m.txt 2>&1; done
+ls $STATE_DIR/before | wc -l
+
 dfx canister --network $NETWORK stop $SUBNET_0_1_GAMESTATE
 dfx canister --network $NETWORK snapshot create $SUBNET_0_1_GAMESTATE
+# -> Note the Snapshot ID, for a roll back. See "Roll back the GameState".
 
 # Deploy the pre-built wasm
 # Note: Post-SNS, this step is replaced with SNS governed deployment.
@@ -108,6 +125,11 @@ dfx canister --network $NETWORK call   $SUBNET_0_1_GAMESTATE health
 
 # verify that it is still paused
 dfx canister --network $NETWORK call   $SUBNET_0_1_GAMESTATE getPauseProtocolFlag
+
+# Compare the state with before the upgrade. Expect no differences.
+for m in $(cat $STATE_DIR/methods.txt); do dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE $m '()' > $STATE_DIR/after/$m.txt 2>&1; done
+diff -r $STATE_DIR/before $STATE_DIR/after && echo "STATE IDENTICAL"
+# -> If anything differs that the release didn't intend: roll back, see "Roll back the GameState".
 
 # Clear orphaned marketplace reservations.
 #
@@ -164,6 +186,75 @@ dfx canister --network $NETWORK call game_state_canister getCyclesFlowAdmin | gr
 
 # set the values, which will trigger a recalculation
 dfx canister --network $NETWORK call game_state_canister setCyclesFlowAdmin '( record { dailySubmissionsAllShare = opt (4752 : nat);})'
+```
+
+## Cycles for dApps (buyCycles) in the GameState
+
+Check after every GameState upgrade. Details and test scenarios: `PoAIW/src/GameState/README.md`,
+section "Cycles for dApps".
+
+```bash
+# Cycles sales start paused, and the flag survives upgrades: check the 'paused' field
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE quoteCycles '(10_000_000 : nat)'
+
+# Sales that are not fully settled. Expect none; otherwise finish them with retryCyclesSaleAdmin
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getCyclesSalesAdmin
+
+# ICP waiting in the cycles-sales subaccount. Expect 0 when there are no unsettled sales
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getCyclesSalesBalanceAdmin
+
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getCyclesRecipientsAdmin
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getCyclesTopupStats
+
+# A sale only settles fully when both flags are on
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getDisburseFundsToTreasuryFlag
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getDisburseFundsToTeamFlag
+```
+
+Enable cycles sales (one time, after the release that introduces `buyCycles`):
+
+```bash
+# Whitelist the dApp's canister
+DAPP_CANISTER=ne5l7-xiaaa-aaaaj-qsm3q-cai
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE addCyclesRecipientAdmin '(record { recipient = variant { Canister = principal "'$DAPP_CANISTER'" }; name = "<dApp name>" })'
+
+# Limits per sale: default 0.1 - 10 ICP. Change only if needed
+# dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setCyclesTopupLimitsAdmin '(record { minE8s = 10_000_000 : nat; maxE8s = 1_000_000_000 : nat })'
+
+# Fetch the ICP/XDR rate, so quoteCycles works
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE refreshIcpXdrRateAdmin
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE quoteCycles '(10_000_000 : nat)'
+
+# Test sale while still paused: controllers can buy. See scenario 8 in the GameState README.
+# Then check: getCyclesSalesAdmin is empty, getCyclesSalesBalanceAdmin is 0.
+
+# Open cycles sales: expect "pause flag to false"
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE togglePauseCyclesTopupAdmin
+```
+
+## Roll back the GameState
+
+Only when the upgrade went wrong. Loads the snapshot taken just before the install: the old wasm and
+its state.
+
+```bash
+dfx canister --network $NETWORK snapshot list $SUBNET_0_1_GAMESTATE
+SNAPSHOT_ID=<the Snapshot ID noted before the install>
+dfx canister --network $NETWORK stop $SUBNET_0_1_GAMESTATE
+dfx canister --network $NETWORK snapshot load $SUBNET_0_1_GAMESTATE $SNAPSHOT_ID
+dfx canister --network $NETWORK start $SUBNET_0_1_GAMESTATE
+
+# Expect the module hash of the previous release (see WASM-HASHES.md) and the state from before the upgrade
+dfx canister --network $NETWORK status $SUBNET_0_1_GAMESTATE | grep -E "Status|Module hash"
+for m in $(cat $STATE_DIR/methods.txt); do dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE $m '()' > $STATE_DIR/after/$m.txt 2>&1; done
+diff -r $STATE_DIR/before $STATE_DIR/after && echo "STATE IDENTICAL"
+```
+
+Once an upgrade is confirmed healthy, delete its snapshot. A snapshot counts toward the freezing reserve.
+
+```bash
+dfx canister --network $NETWORK snapshot list $SUBNET_0_1_GAMESTATE
+dfx canister --network $NETWORK snapshot delete $SUBNET_0_1_GAMESTATE <snapshot id>
 ```
 
 ## Update Admin RBAC for GameState
@@ -1153,6 +1244,31 @@ dfx canister install --wasm out/funnai_backend.wasm \
 make docker-verify-wasm VERIFY_NETWORK=$NETWORK
 
 dfx canister --network $NETWORK start funnai_backend
+```
+
+# upgrade the funnai_frontend
+
+The frontend is a dfx **assets** canister. `dfx canister info` prints the stock
+certified-assets wasm, which does **not** include the UI. Build `dist/` in Docker
+and deploy that; verify by hashing live HTTPS bodies.
+
+```bash
+# Verify correct network & canister settings !
+echo $NETWORK
+
+# from folder: funnAI/src/funnai_frontend
+make docker-build-frontend NETWORK=$NETWORK
+# copies Docker dist/ to funnAI/dist/ and stamps dist/.reproducible-build
+# so the following dfx deploy does not rebuild on the host.
+
+# from folder: funnAI
+# Do not run `dfx generate` as part of this deploy. The Docker image uses the
+# committed src/declarations/; newer dfx emits different JS bindings.
+dfx deploy funnai_frontend --network $NETWORK
+
+# from folder: funnAI/src/funnai_frontend
+make docker-verify-frontend VERIFY_NETWORK=$NETWORK
+# Record out/dist.fingerprint + commit in WASM-HASHES.md (group E).
 ```
 
 # un-pause protocol

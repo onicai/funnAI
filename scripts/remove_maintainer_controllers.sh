@@ -3,8 +3,7 @@
 # Make the mAInerCreator the sole controller of every mAIner ShareAgent: set the two
 # maintainer principals as log viewers, then remove them as controllers.
 #
-# Run this ONLY after the mAInerCreator build that knows about allowed_viewers has been
-# deployed to this network. See the module docstring in remove_maintainer_controllers.py
+# See the module docstring in remove_maintainer_controllers.py
 
 NETWORK_TYPE="local"
 NUM=""
@@ -51,7 +50,7 @@ while [ $# -gt 0 ]; do
             ;;
         *)
             echo "Unknown argument: $1"
-            echo "Usage: $0 --network [local|ic|testing|development|demo|prd] --target-hash 0xHASH --creator-hash 0xHASH [--mainer CANISTER_ID] [--num N] [--dry-run]"
+            echo "Usage: $0 --network [local|ic|testing|development|demo|prd] --target-hash 0xHASH [--creator-hash 0xHASH] [--mainer CANISTER_ID] [--num N] [--dry-run]"
             exit 1
             ;;
     esac

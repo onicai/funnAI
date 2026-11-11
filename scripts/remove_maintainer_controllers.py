@@ -19,15 +19,14 @@ ORDER MATTERS
     back - it grants fetch_canister_logs and nothing else - but setting it is itself a
     controller-only call, so it has to happen while we still are one.
 
-PREREQUISITE, ENFORCED
-    The mAInerCreator must already run the new wasm. Its vendored copy of the management
-    canister types only gained the `allowed_viewers` variant in that build, and a Candid
-    variant that the decoder does not declare traps: an older mAInerCreator cannot read
-    canister_status of a mAIner that has log viewers set, which breaks
-    addControllerToMainerCanister and addMaintainerControllersToMainerAdmin.
+WASM GUARDS
+    --target-hash guards the mAIner's own wasm and is required on prd, exactly as in
+    migrate_mainer_owner_access.py. --creator-hash optionally pins the mAInerCreator wasm.
 
-    Pass --creator-hash to enforce this. --target-hash guards the mAIner's own wasm and
-    is required on prd, exactly as in migrate_mainer_owner_access.py.
+    The deployed mAInerCreator (PoAIW c69ed39) does not know the `allowed_viewers`
+    variant, so it would trap decoding canister_status of a mAIner with log viewers set.
+    Its only canister_status callers are addControllerToMainerCanister and
+    removeControllerFromMainerCanister, and nothing calls those, so this is safe.
 
 END STATE
     Every ShareAgent has exactly one controller - the mAInerCreator - and both maintainer
@@ -35,26 +34,17 @@ END STATE
 
 GETTING BACK IN
     Controller-only management calls (stop, start, snapshot, status) stop working against
-    the ShareAgents, so the upgrade pipeline needs the maintainers back before it can run.
-    Use the inverse of this script:
-
-        scripts/add_maintainer_controllers.sh --network $N --creator-hash $CREATOR_HASH
-
-    which drives the mAInerCreator's addMaintainerControllersToMainerAdmin endpoint once
-    per ShareAgent. Post-SNS that endpoint needs a controller, so the DAO first opens a
-    maintenance window - see "Maintenance window" in README-prd-upgrade-commands.md.
-
-    Note the asymmetry: getting IN needs the mAInerCreator's help, because it is the sole
-    controller of every ShareAgent. Getting OUT does not - once the maintainers are
-    controllers they remove themselves, which is exactly what this script does.
+    the ShareAgents, so upgrade_mainers.py cannot run against them. Upgrades routed
+    GameState -> mAInerCreator (install_code) keep working. To make the maintainers
+    controllers again, the mAInerCreator first needs an upgrade that adds an endpoint for
+    it (planned post-SNS: addMaintainerControllersToMainerAdmin).
 
 To run:
     # from the folder: funnAI
     conda activate funnAI
 
     TARGET_HASH=0x...    # the wasm every mAIner must be on, WITH the 0x prefix
-    CREATOR_HASH=0x...   # the mAInerCreator wasm that knows about allowed_viewers
-    scripts/remove_maintainer_controllers.sh --network $NETWORK --target-hash $TARGET_HASH --creator-hash $CREATOR_HASH [--num 10] [--dry-run]
+    scripts/remove_maintainer_controllers.sh --network $NETWORK --target-hash $TARGET_HASH [--creator-hash 0x...] [--num 10] [--dry-run]
 """
 
 import argparse
@@ -66,6 +56,7 @@ from dotenv import dotenv_values
 
 # Reuse the tested helpers rather than duplicating retry/logging/status logic.
 from . import update_admin_rbac_mainers as rbac
+from .monitor_common import MAINTAINER_PRINCIPALS
 # Same hash reader the upgrade script uses, so the comparison semantics match exactly
 # (it returns `dfx canister info` output verbatim, i.e. WITH the 0x prefix).
 from .upgrade_mainers import get_canister_wasm_hash
@@ -73,13 +64,6 @@ from .upgrade_mainers import get_canister_wasm_hash
 SCRIPT_DIR = Path(__file__).parent.resolve()
 
 LOG_FILE_PATH = SCRIPT_DIR / "logs-admin-rbac" / "remove_maintainer_controllers.logs"
-
-# Must match MAINTAINER_PRINCIPAL_1 / _2 in PoAIW/src/mAInerCreator/src/Main.mo,
-# which is what new mAIners are created with. Same on all networks.
-MAINTAINER_PRINCIPALS = [
-    "cda4n-7jjpo-s4eus-yjvy7-o6qjc-vrueo-xd2hh-lh5v2-k7fpf-hwu5o-yqe",  # MAINTAINER_PRINCIPAL_1
-    "chfec-vmrjj-vsmhw-uiolc-dpldl-ujifg-k6aph-pwccq-jfwii-nezv4-2ae",  # MAINTAINER_PRINCIPAL_2
-]
 
 
 def mainer_creator(network: str) -> str:
@@ -314,7 +298,7 @@ def check_creator_wasm(network: str, creator: str, creator_hash: str) -> None:
     if current != creator_hash:
         rbac.log_message(
             f"mAInerCreator {creator} runs {current}, expected {creator_hash}. "
-            "Deploy the mAInerCreator build that knows about allowed_viewers first.",
+            "Check --creator-hash.",
             "ERROR")
         sys.exit(1)
     rbac.log_message(f"mAInerCreator {creator} is on the expected wasm ({current})", "SUCCESS")
@@ -337,18 +321,14 @@ def main():
                              "WITH the 0x prefix, as printed by `dfx canister info`. "
                              "Required on prd.")
     parser.add_argument("--creator-hash", default=None,
-                        help="The mAInerCreator wasm hash that knows about allowed_viewers. "
-                             "WITH the 0x prefix. Required on prd.")
+                        help="Optional: only run if the mAInerCreator is on this wasm hash. "
+                             "WITH the 0x prefix.")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
     # On prd both guards are not optional: these are real users' mAIners.
     if args.network == "prd" and not args.target_hash:
         parser.error("--target-hash is required on prd.")
-    if args.network == "prd" and not args.creator_hash:
-        parser.error("--creator-hash is required on prd. Without it this script could set "
-                     "log viewers that the deployed mAInerCreator cannot decode, breaking "
-                     "every controller operation it performs on that mAIner.")
     for name, value in (("--target-hash", args.target_hash), ("--creator-hash", args.creator_hash)):
         if value and not value.startswith("0x"):
             parser.error(f"{name} must start with 0x (got {value}). It is compared verbatim "
@@ -387,8 +367,7 @@ def main():
         else:
             rbac.log_message("LIVE RUN - the maintainers will lose controller rights on "
                              "these mAIners, and with them stop/start/snapshot/status", "WARNING")
-            rbac.log_message("Use scripts/add_maintainer_controllers.sh to "
-                             "get them back before the next upgrade campaign.", "WARNING")
+            rbac.log_message("Getting them back needs a mAInerCreator upgrade first.", "WARNING")
             if input("Type 'yes' to continue: ").lower() != "yes":
                 rbac.log_message("Cancelled", "INFO")
                 sys.exit(0)
