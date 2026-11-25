@@ -5,7 +5,9 @@ prd. Anyone can rebuild each wasm from source and check that it matches the depl
 hash. No special rights are needed.
 
 **Status: all 21 SNS `dapp_canisters` and the 754 ShareAgents reproduce from the commits
-below (verified 2026-10-05).**
+below (verified 2026-10-05).** The 9 LLM canisters were upgraded to llama_cpp_canister
+v0.23.0 on 2026-11-25. Their hash is the one the v0.23.0 release build produced; nobody has
+rebuilt it independently yet.
 
 ## Verify with your AI agent
 
@@ -44,8 +46,8 @@ builds print it.
 
 ### LLM canisters
 
-All 9 run llama_cpp_canister v0.17.0, built from tag `v0.17.0-repro` (C):
-`4f89aa1564470574acc5ae78e5b5f49f78d4f188c252760fa399e726e72d8820`.
+All 9 run llama_cpp_canister v0.23.0, built from tag `v0.23.0` (C):
+`8b79fc5376662afa44a169a607c2adaccb9594f6f597495ef65ef9ab1cd17e9c`.
 
 | canister           | canister-id                   |
 | ------------------ | ----------------------------- |
@@ -75,7 +77,7 @@ Source repositories:
 | https://github.com/onicai/PoAIW              | `c69ed39e370529ff3348f00b53d0ce6a542e0ced` |
 | https://github.com/onicai/PoAIW (GameState)  | `75984c1d9787f81a80a9ad72df89c3a622c55e54` |
 | https://github.com/onicai/funnAI             | `274e9123d5e533f85c215b0b0f4e5dc5cc3b283c` |
-| https://github.com/onicai/llama_cpp_canister | tag `v0.17.0-repro` (`2e568e5`)            |
+| https://github.com/onicai/llama_cpp_canister | tag `v0.23.0` (`7d3d580`)                  |
 
 ### A. PoAIW Motoko canisters
 
@@ -111,21 +113,16 @@ It must print a single line, with a count of 754, showing
 ### C. LLM canisters
 
 ```bash
-git clone https://github.com/onicai/llama_cpp_canister.git && cd llama_cpp_canister && git checkout v0.17.0-repro
+git clone https://github.com/onicai/llama_cpp_canister.git && cd llama_cpp_canister && git checkout v0.23.0
 make docker-build-base
-make docker-build-wasm      # must print 4f89aa15...; compare with `dfx canister --network ic info` for each LLM
+make docker-build-wasm      # must print 8b79fc53...; compare with `dfx canister --network ic info` for each LLM
 ```
 
-`v0.17.0-repro` is the v0.17.0 source with its build image pinned completely. It adds the
-exact Python package set (`docker/requirements-base.txt`) and locked crate versions for
-`ic-wasi-polyfill` and `wasi2ic` (`docker/locks/`). Without these pins the image resolves
-newer dependencies and the hash changes. `scripts/time_lock.py` regenerates those locks
-from crates.io publish dates, so you can check that they are what the v0.17.0 release
-build used:
-
-```bash
-docker run --rm --platform linux/amd64 -v "$PWD":/repo llama-cpp-canister-build:icpp-6.0.0-locked bash -c 'export RUSTUP_HOME=/root/.icpp/rust/1.93.0 CARGO_HOME=/root/.icpp/rust/1.93.0; for d in ic-wasi-polyfill wasi2ic; do cd /root/.icpp/rust/1.93.0/$d && rm -f Cargo.lock && cargo generate-lockfile -q && python /repo/scripts/time_lock.py 2026-09-18T02:55:10Z . >/dev/null && cmp Cargo.lock /repo/docker/locks/$d.Cargo.lock && echo "$d: identical"; done'
-```
+Since v0.23.0 the build image is pinned in the repository itself: the llama.cpp fork commit
+in `version_fork.env`, and the toolchain versions in `docker/docker-compose.yml` (icpp-pro
+7.1.0). The release page https://github.com/onicai/llama_cpp_canister/releases/tag/v0.23.0
+shows the same hash. `make docker-verify-wasm VERIFY_CANISTER=<canister-id>` rebuilds and
+compares with a live canister in one step.
 
 ### D. Token Ledger and Index
 
