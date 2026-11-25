@@ -127,7 +127,16 @@ def upgrade_llm(challenger_canister_id, judge_canister_id, share_service_caniste
         # upgrade_mainers.py); the llama_cpp wasm carries no EOP metadata, so
         # the flag would be rejected. The heap IS reset on upgrade — that is
         # why load_model and the timer re-arms below must run afterwards.
-        cmd = ["dfx", "canister", "--network", network, "install", canister_id, "--wasm", "../llama_cpp_canister/build/llama_cpp.wasm", "--mode", "upgrade"]
+        #
+        # --skip-pre-upgrade: a subnet that enforces the IC's 1100-export limit
+        # cannot compile a wasm with more exports (llama_cpp_canister before
+        # v0.23.0 had over 3000), so it cannot run that wasm's
+        # canister_pre_upgrade, and the upgrade fails without this flag. Nothing
+        # is lost: llama_cpp_canister keeps its settings in a file in stable
+        # memory, written on every change. Its pre_upgrade saves nothing: from
+        # v0.23.0 it only refuses an upgrade while the canister is still
+        # stopping, and the stop above has already completed.
+        cmd = ["dfx", "canister", "--network", network, "install", canister_id, "--wasm", "../llama_cpp_canister/build/llama_cpp.wasm", "--mode", "upgrade", "--skip-pre-upgrade"]
         run_this_cmd(cmd, llm_cwd, confirm=False, dry_run=dry_run)
 
         # Applied before start/load_model, so the limit is in force when the
@@ -208,25 +217,12 @@ def upgrade_llm(challenger_canister_id, judge_canister_id, share_service_caniste
         run_this_cmd(cmd, llm_cwd, confirm=False, dry_run=dry_run)
 
         print(" ")
-        print(f"- Removing controller canister as controller for LLM {canister_name} ({canister_id})")
-        cmd = ["dfx", "canister", "update-settings", canister_id, "--remove-controller", ctrlb_canister_id, "--network", network]
-        run_this_cmd(cmd, llm_cwd, confirm=False, dry_run=dry_run)
-
-        print(" ")
         print(f"- Adding log viewers for LLM {canister_name} ({canister_id})")
         cmd = ["dfx", "canister", "update-settings", canister_id,
                "--add-log-viewer", "chfec-vmrjj-vsmhw-uiolc-dpldl-ujifg-k6aph-pwccq-jfwii-nezv4-2ae",
                "--add-log-viewer", "cda4n-7jjpo-s4eus-yjvy7-o6qjc-vrueo-xd2hh-lh5v2-k7fpf-hwu5o-yqe",
                "--network", network]
         run_this_cmd(cmd, llm_cwd, confirm=False, dry_run=dry_run)
-
-        print(" ")
-        if network == "prd":
-            print(f"- Adding NNS Root Canister as controller for LLM {canister_name} ({canister_id})")
-            cmd = ["dfx", "sns", "prepare-canisters", "--network", "ic", "add-nns-root", canister_id]
-            run_this_cmd(cmd, llm_cwd, confirm=False, dry_run=dry_run)
-        else:
-            print(f"- Skipping NNS Root Canister as controller for LLM {canister_name} ({canister_id}) (non-prd network)")
 
         print(" ")
         print(f"- Testing LLM {canister_name} ({canister_id})")
