@@ -105,15 +105,20 @@
           </svg>
         </button>
 
-        <!-- Mobile brand (text-only during rebrand) -->
+        <!-- Mobile brand -->
         <a
           use:link
           href="/"
-          class="brand-mark md:hidden no-underline leading-none"
-          aria-label="onicai home"
+          class="brand-mark md:hidden inline-flex items-center gap-2 no-underline leading-none"
+          aria-label="funnAI home"
         >
+          <img
+            src="/aira-parrot.png"
+            alt="Aira mascot"
+            class="w-7 h-7 object-contain drop-shadow-[0_2px_8px_rgba(41,204,253,0.35)]"
+          />
           <span class="brand-mark-text font-fredoka text-lg font-semibold tracking-tight text-white">
-            onicai
+            funn<span class="text-[#29CCFD]">AI</span>
           </span>
         </a>
 

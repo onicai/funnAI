@@ -1,0 +1,501 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { link } from "svelte-spa-router";
+  import {
+    Camera,
+    CheckCircle2,
+    Circle,
+    Flame,
+    MessageCircle,
+    Music,
+    RotateCw,
+    Share2,
+    Sparkles,
+    Zap,
+  } from "@lucide/svelte";
+  import Aira3DCanvas from "../components/aira/Aira3DCanvas.svelte";
+  import Footer from "../components/funnai/Footer.svelte";
+  import {
+    airaLevelInfo,
+    airaProgress,
+    fleetSnapshot,
+    type AiraAction,
+    type AiraMood,
+    type CameraPreset,
+  } from "../stores/airaStore";
+  import {
+    buildIgniteShareText,
+    generateAiraReply,
+    getPokeLine,
+  } from "../helpers/airaPersonality";
+  import { DailyMetricsService } from "../helpers/DailyMetricsService";
+  import { TokenRewardsService } from "../helpers/TokenRewardsService";
+  import {
+    formatRewardDecreaseWhen,
+    resolveRewardSchedule,
+  } from "../helpers/rewardSchedule";
+  import { store } from "../stores/store";
+
+  let airaCanvas: Aira3DCanvas;
+  let mood: AiraMood = "excited";
+  let speaking = false;
+  let autoRotate = true;
+  let cameraPreset: CameraPreset = "hero";
+
+  let promptInput = "";
+  let messages: Array<{ sender: "aira" | "user"; text: string }> = [
+    {
+      sender: "aira",
+      text: "SQUAWK! Welcome to my 3D Nest! Drag me 360°, trigger a Party Parrot dance, or ask me about your mAIners & Proof-of-AI-Work!",
+    },
+  ];
+
+  let activeMainersNetwork: number | null = null;
+  let rewardPerChallenge: number | null = null;
+  let nextDecreaseLabel = "";
+  let snapshotNotice = "";
+  let speakTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const PRESETS: Array<{ id: CameraPreset; label: string }> = [
+    { id: "hero", label: "Hero" },
+    { id: "closeup", label: "Face" },
+    { id: "flight", label: "Flight" },
+    { id: "side", label: "Profile" },
+  ];
+
+  const EMOTES: Array<{
+    label: string;
+    mood: AiraMood;
+    action: AiraAction;
+    line: string;
+    accent: string;
+  }> = [
+    {
+      label: "Hype Flap",
+      mood: "excited",
+      action: "flap",
+      line: "*massive macaw wing flare!* Ready to crush challenges!",
+      accent: "border-[#29CCFD]/40 text-[#29CCFD] hover:bg-[#29CCFD]/15",
+    },
+    {
+      label: "Party Dance",
+      mood: "dance",
+      action: "dance",
+      line: "OG Party Parrot groove activated! Who's topping up today?!",
+      accent: "border-[#62e22b]/40 text-[#62e22b] hover:bg-[#62e22b]/15",
+    },
+    {
+      label: "Barrel Roll",
+      mood: "celebrate",
+      action: "roll",
+      line: "360° barrel roll! *confetti feathers everywhere*",
+      accent: "border-[#FFC943]/40 text-[#FFC943] hover:bg-[#FFC943]/15",
+    },
+    {
+      label: "Hungry",
+      mood: "hungry",
+      action: "squawk",
+      line: "Squawk! Feed those mAIners some ICP, BOB, or ckBTC cycles!",
+      accent: "border-orange-400/40 text-orange-300 hover:bg-orange-500/15",
+    },
+    {
+      label: "Sleepy",
+      mood: "sleepy",
+      action: "squawk",
+      line: "Zzz… dreaming of 21,000,000 $FUNNAI… wake me for the next round!",
+      accent: "border-white/15 text-gray-300 hover:bg-white/10",
+    },
+  ];
+
+  const QUICK_PROMPTS = [
+    "Check my fleet",
+    "Roast my mAIners",
+    "Next reward drop?",
+    "How does PoAIW work?",
+    "Do a barrel roll!",
+  ];
+
+  $: igniteQuests = [
+    {
+      label: "Connect Internet Identity or NFID",
+      done: !!$store.isAuthed,
+      xp: 25,
+    },
+    {
+      label: "Adopt at least 1 mAIner",
+      done: $fleetSnapshot.total > 0,
+      xp: 50,
+    },
+    {
+      label: "Keep a mAIner actively mining",
+      done: $fleetSnapshot.active > 0,
+      xp: 75,
+    },
+    {
+      label: "Fuel a mAIner with a top-up",
+      done: $airaProgress.topUpCount > 0,
+      xp: 50,
+    },
+    {
+      label: "Share 3D Aira with the community",
+      done: $airaProgress.sharedSnapshotCount > 0,
+      xp: 30,
+    },
+  ];
+
+  function pushAiraLine(text: string, nextMood: AiraMood, action: AiraAction) {
+    mood = nextMood;
+    speaking = true;
+    airaCanvas?.triggerEmote(action);
+    messages = [...messages.slice(-7), { sender: "aira", text }];
+    if (speakTimer) clearTimeout(speakTimer);
+    speakTimer = setTimeout(() => {
+      speaking = false;
+    }, 1500);
+  }
+
+  function handleInteract(e: CustomEvent<{ action: AiraAction }>) {
+    airaProgress.recordPoke();
+    const line = getPokeLine($airaProgress.pokes);
+    const nextMood: AiraMood =
+      e.detail.action === "dance"
+        ? "dance"
+        : e.detail.action === "roll"
+        ? "celebrate"
+        : "excited";
+    pushAiraLine(line, nextMood, e.detail.action);
+  }
+
+  function sendPrompt(preset?: string) {
+    const text = (preset ?? promptInput).trim();
+    if (!text) return;
+    if (!preset) promptInput = "";
+    messages = [...messages.slice(-7), { sender: "user", text }];
+    airaProgress.recordAsk();
+
+    const reply = generateAiraReply(text, $fleetSnapshot, {
+      isAuthed: !!$store.isAuthed,
+      rewardPerChallenge,
+      nextDecreaseLabel,
+      activeMainersNetwork,
+    });
+    pushAiraLine(reply.answer, reply.mood, reply.action);
+  }
+
+  function downloadSnapshot() {
+    const dataUrl = airaCanvas?.captureSnapshot();
+    if (!dataUrl) {
+      snapshotNotice = "WebGL snapshot unavailable on this browser.";
+      return;
+    }
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = `aira-3d-funnai-lv${$airaLevelInfo.level}.png`;
+    a.click();
+    airaProgress.recordShare();
+    snapshotNotice = "3D Aira snapshot saved! (+30 Spark XP)";
+    setTimeout(() => (snapshotNotice = ""), 3500);
+  }
+
+  function shareOnX() {
+    airaProgress.recordShare();
+    const text = buildIgniteShareText({
+      level: $airaLevelInfo.level,
+      title: $airaLevelInfo.title,
+      activeMainers: $fleetSnapshot.active,
+      totalMainers: $fleetSnapshot.total,
+    });
+    window.open(
+      `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`,
+      "_blank",
+      "noopener,noreferrer"
+    );
+  }
+
+  onMount(async () => {
+    airaProgress.recordCheckIn();
+    try {
+      const [latest, rewards] = await Promise.all([
+        DailyMetricsService.getLatestMetrics().catch(() => null),
+        TokenRewardsService.fetchTokenRewardsData().catch(() => null),
+      ]);
+      if (latest) {
+        activeMainersNetwork = latest.mainers.totals.active;
+      }
+      if (rewards) {
+        const entries = rewards.data.filter(
+          (e) => e.quarter !== "Q2 2025" && e.quarter !== ""
+        );
+        const resolved = resolveRewardSchedule(entries, new Date());
+        rewardPerChallenge = resolved.rewardPerChallenge;
+        nextDecreaseLabel = resolved.nextDecreaseDate
+          ? formatRewardDecreaseWhen(resolved.nextDecreaseDate)
+          : "";
+      }
+    } catch {
+      // non-fatal
+    }
+  });
+</script>
+
+<div class="agent-page">
+  <div class="agent-container">
+    <div class="mx-auto max-w-6xl space-y-6">
+      <!-- Header -->
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <p class="agent-eyebrow mb-2">funnAI Mascot · Real 3D</p>
+          <h1 class="agent-title flex items-center gap-3">
+            <span>Meet Aira</span>
+            <span class="inline-flex items-center gap-1 rounded-full border border-[#FFC943]/30 bg-[#FFC943]/10 px-3 py-1 text-xs font-semibold text-[#FFC943]">
+              <Sparkles class="w-3.5 h-3.5" />
+              Lv.{$airaLevelInfo.level} · {$airaLevelInfo.title}
+            </span>
+          </h1>
+          <p class="agent-subtitle mt-1.5">
+            The official funnAI parrot — back in interactive WebGL 3D to ignite your fleet.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            on:click={downloadSnapshot}
+            class="agent-btn-ghost h-9! px-3.5! text-xs!"
+          >
+            <Camera class="w-3.5 h-3.5 text-[#29CCFD]" />
+            <span>Snap 3D PNG</span>
+          </button>
+          <button
+            type="button"
+            on:click={shareOnX}
+            class="agent-btn-neon h-9! px-3.5! text-xs!"
+          >
+            <Share2 class="w-3.5 h-3.5" />
+            <span>Ignite on X</span>
+          </button>
+        </div>
+      </div>
+
+      {#if snapshotNotice}
+        <div class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-300">
+          {snapshotNotice}
+        </div>
+      {/if}
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- Left: Full 3D Stage & Controls -->
+        <div class="lg:col-span-7 space-y-4">
+          <div class="relative overflow-hidden rounded-2xl border border-white/10 bg-[#08070d] shadow-[0_28px_70px_-30px_rgba(41,204,253,0.4)]">
+            <div class="pointer-events-none absolute inset-0" aria-hidden="true">
+              <div class="absolute -top-24 left-1/4 h-64 w-64 rounded-full bg-[#29CCFD]/14 blur-3xl"></div>
+              <div class="absolute -bottom-24 right-1/4 h-64 w-64 rounded-full bg-agent-purple/22 blur-3xl"></div>
+            </div>
+
+            <!-- Top overlay bar -->
+            <div class="relative z-10 flex flex-wrap items-center justify-between gap-2 border-b border-white/6 px-4 py-3">
+              <div class="flex items-center gap-1.5">
+                {#each PRESETS as preset}
+                  <button
+                    type="button"
+                    on:click={() => (cameraPreset = preset.id)}
+                    class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors {cameraPreset === preset.id
+                      ? 'bg-[#29CCFD]/20 text-[#29CCFD] border border-[#29CCFD]/40'
+                      : 'bg-white/4 text-gray-400 border border-white/8 hover:text-white'}"
+                  >
+                    {preset.label}
+                  </button>
+                {/each}
+              </div>
+
+              <button
+                type="button"
+                on:click={() => (autoRotate = !autoRotate)}
+                class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors {autoRotate
+                  ? 'border-agent-purple/45 bg-agent-purple/20 text-[#c4b5fd]'
+                  : 'border-white/10 bg-white/4 text-gray-400 hover:text-white'}"
+              >
+                <RotateCw class="w-3 h-3" />
+                <span>Turntable {autoRotate ? "On" : "Off"}</span>
+              </button>
+            </div>
+
+            <Aira3DCanvas
+              bind:this={airaCanvas}
+              {mood}
+              {speaking}
+              {autoRotate}
+              allowZoom={true}
+              {cameraPreset}
+              heightClass="h-88 sm:h-[28rem]"
+              interactiveHint={true}
+              on:interact={handleInteract}
+            />
+
+            <!-- Emote Deck -->
+            <div class="relative z-10 border-t border-white/6 bg-black/35 px-4 py-3">
+              <p class="text-[10px] font-medium uppercase tracking-[0.14em] text-gray-500 mb-2">
+                Personality & Emotes
+              </p>
+              <div class="flex flex-wrap gap-2">
+                {#each EMOTES as emote}
+                  <button
+                    type="button"
+                    on:click={() => {
+                      airaProgress.recordPoke();
+                      pushAiraLine(emote.line, emote.mood, emote.action);
+                    }}
+                    class="rounded-xl border bg-white/4 px-3 py-1.5 text-xs font-medium transition-colors {emote.accent}"
+                  >
+                    {emote.label}
+                  </button>
+                {/each}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Talk to Aira + Ignite Quests -->
+        <div class="lg:col-span-5 space-y-4">
+          <!-- Talk to Aira -->
+          <div class="rounded-2xl border border-white/10 bg-agent-surface p-4 sm:p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <MessageCircle class="w-4 h-4 text-[#29CCFD]" />
+                <h2 class="text-sm font-semibold text-white">Talk to Aira</h2>
+              </div>
+              <span class="text-[11px] text-gray-400 tabular-nums">
+                {#if activeMainersNetwork !== null}
+                  {activeMainersNetwork.toLocaleString()} active network mAIners
+                {:else}
+                  PoAIW Co-Pilot
+                {/if}
+              </span>
+            </div>
+
+            <div class="max-h-60 overflow-y-auto space-y-2.5 pr-1">
+              {#each messages as msg}
+                <div
+                  class="rounded-xl px-3.5 py-2.5 text-xs leading-relaxed {msg.sender === 'aira'
+                    ? 'border border-[#29CCFD]/20 bg-[#29CCFD]/8 text-gray-100'
+                    : 'ml-6 border border-white/10 bg-white/5 text-gray-300'}"
+                >
+                  <span class="block text-[10px] font-semibold uppercase tracking-wider mb-0.5 {msg.sender === 'aira' ? 'text-[#29CCFD]' : 'text-gray-500'}">
+                    {msg.sender === "aira" ? "Aira" : "You"}
+                  </span>
+                  {msg.text}
+                </div>
+              {/each}
+            </div>
+
+            <div class="flex flex-wrap gap-1.5">
+              {#each QUICK_PROMPTS as qp}
+                <button
+                  type="button"
+                  on:click={() => sendPrompt(qp)}
+                  class="rounded-lg border border-white/10 bg-white/4 hover:border-[#29CCFD]/40 hover:bg-[#29CCFD]/10 px-2.5 py-1 text-[11px] text-gray-300 hover:text-white transition-colors"
+                >
+                  {qp}
+                </button>
+              {/each}
+            </div>
+
+            <form
+              class="flex items-center gap-2"
+              on:submit|preventDefault={() => sendPrompt()}
+            >
+              <input
+                type="text"
+                bind:value={promptInput}
+                placeholder="Ask Aira anything…"
+                class="flex-1 min-w-0 rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-xs text-white placeholder-gray-500 focus:border-[#29CCFD]/50 focus:outline-none"
+              />
+              <button
+                type="submit"
+                class="shrink-0 rounded-xl border border-[#29CCFD]/40 bg-[#29CCFD]/15 hover:bg-[#29CCFD]/25 px-3.5 py-2 text-xs font-semibold text-[#29CCFD] transition-colors"
+              >
+                Send
+              </button>
+            </form>
+          </div>
+
+          <!-- Aira Spark & Ignite Quests -->
+          <div class="rounded-2xl border border-white/10 bg-agent-surface p-4 sm:p-5 space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <p class="agent-eyebrow">Relaunch Progress</p>
+                <h2 class="text-sm font-semibold text-white mt-0.5">Ignite funnAI Quests</h2>
+              </div>
+              <span class="inline-flex items-center gap-1 rounded-full border border-orange-400/25 bg-orange-500/10 px-2.5 py-0.5 text-[11px] font-medium text-orange-300">
+                <Flame class="w-3.5 h-3.5" />
+                {$airaProgress.streakDays}d streak
+              </span>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between text-[11px] text-gray-400 mb-1.5">
+                <span>Lv.{$airaLevelInfo.level} · {$airaLevelInfo.title}</span>
+                <span class="tabular-nums">{$airaLevelInfo.currentLevelXp}/{$airaLevelInfo.nextLevelXp} XP</span>
+              </div>
+              <div class="h-2 w-full overflow-hidden rounded-full bg-white/8">
+                <div
+                  class="h-full rounded-full bg-linear-to-r from-[#29CCFD] via-[#8b5cf6] to-[#FFC943] transition-all duration-500"
+                  style="width: {$airaLevelInfo.currentLevelXp}%"
+                ></div>
+              </div>
+            </div>
+
+            <ul class="space-y-2">
+              {#each igniteQuests as quest}
+                <li class="flex items-center justify-between gap-3 rounded-xl border border-white/6 bg-white/3 px-3 py-2">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    {#if quest.done}
+                      <CheckCircle2 class="w-4 h-4 text-emerald-400 shrink-0" />
+                    {:else}
+                      <Circle class="w-4 h-4 text-gray-600 shrink-0" />
+                    {/if}
+                    <span class="text-xs {quest.done ? 'text-gray-300 line-through decoration-emerald-500/50' : 'text-gray-200'}">
+                      {quest.label}
+                    </span>
+                  </div>
+                  <span class="shrink-0 text-[11px] font-semibold tabular-nums {quest.done ? 'text-emerald-400' : 'text-[#FFC943]'}">
+                    +{quest.xp} XP
+                  </span>
+                </li>
+              {/each}
+            </ul>
+
+            <div class="pt-1 flex flex-wrap gap-2">
+              <a
+                use:link
+                href="/"
+                class="agent-btn-neon h-9! px-3.5! text-xs! no-underline flex-1 justify-center"
+              >
+                <Zap class="w-3.5 h-3.5" />
+                <span>Manage mAIners</span>
+              </a>
+              <a
+                use:link
+                href="/marketplace"
+                class="agent-btn-ghost h-9! px-3.5! text-xs! no-underline flex-1 justify-center"
+              >
+                <Music class="w-3.5 h-3.5 text-[#c4b5fd]" />
+                <span>Marketplace</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <Footer />
+</div>
+
+<script context="module">
+  export const AiraStudio = (props) => {
+    return {
+      component: AiraStudio,
+      props,
+    };
+  };
+</script>

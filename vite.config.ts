@@ -92,6 +92,7 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes("@mlc-ai/web-llm")) return "webllm";
+          if (id.includes("/node_modules/three/")) return "three";
           if (id.includes("@dfinity/")) return "dfinity";
           if (id.includes("html5-qrcode") || id.includes("/qrcode")) return "qr-scanner";
           if (id.includes("svelte-spa-router") || id.includes("@lucide/svelte")) return "ui-libs";

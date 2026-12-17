@@ -1,8 +1,13 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
+  import { link } from "svelte-spa-router";
+  import { Music, RotateCw, Sparkles, ArrowUpRight } from "@lucide/svelte";
   import InternetIdentityButton from "../login/InternetIdentityButton.svelte";
   import NfidButton from "../login/NfidButton.svelte";
+  import Aira3DCanvas from "../aira/Aira3DCanvas.svelte";
   import { DailyMetricsService } from "../../helpers/DailyMetricsService";
+  import { pickRandomLandingQuip, getPokeLine } from "../../helpers/airaPersonality";
+  import { airaProgress, type AiraAction, type AiraMood } from "../../stores/airaStore";
 
   let loading = "";
   let metricsLoading = true;
@@ -10,6 +15,14 @@
   let funnaiIndex: number | null = null;
   let auraEl: HTMLImageElement | null = null;
   let auraReady = false;
+
+  let airaCanvas: Aira3DCanvas;
+  let airaMood: AiraMood = "excited";
+  let airaSpeaking = false;
+  let airaSpeech = "Squawk! I'm Aira — back in real 3D to ignite Proof-of-AI-Work!";
+  let quipIndex = 0;
+  let speakTimer: ReturnType<typeof setTimeout> | null = null;
+  let quipInterval: ReturnType<typeof setInterval> | null = null;
 
   const toggleModal = () => {};
 
@@ -29,6 +42,28 @@
     revealAura(event.currentTarget as HTMLImageElement);
   }
 
+  function speakLine(text: string, mood: AiraMood, action?: AiraAction) {
+    airaSpeech = text;
+    airaMood = mood;
+    airaSpeaking = true;
+    if (action) airaCanvas?.triggerEmote(action);
+    if (speakTimer) clearTimeout(speakTimer);
+    speakTimer = setTimeout(() => {
+      airaSpeaking = false;
+    }, 1500);
+  }
+
+  function handleAiraInteract(event: CustomEvent<{ action: AiraAction }>) {
+    airaProgress.recordPoke();
+    const nextMood: AiraMood =
+      event.detail.action === "dance"
+        ? "dance"
+        : event.detail.action === "roll"
+        ? "celebrate"
+        : "excited";
+    speakLine(getPokeLine($airaProgress.pokes), nextMood, event.detail.action);
+  }
+
   onMount(async () => {
     if (auraEl && auraEl.complete && auraEl.naturalWidth > 0) {
       revealAura(auraEl);
@@ -39,16 +74,31 @@
       if (latest) {
         activeMainers = latest.mainers.totals.active;
         funnaiIndex = latest.system_metrics.funnai_index * 100;
+        const firstQuip = pickRandomLandingQuip(activeMainers, funnaiIndex, 0);
+        airaSpeech = firstQuip.text;
+        airaMood = firstQuip.mood;
       }
     } catch (err) {
       console.warn("Logged-out landing metrics unavailable:", err);
     } finally {
       metricsLoading = false;
     }
+
+    quipInterval = setInterval(() => {
+      quipIndex += 1;
+      const next = pickRandomLandingQuip(activeMainers, funnaiIndex, quipIndex);
+      airaSpeech = next.text;
+      airaMood = next.mood;
+    }, 8500);
+  });
+
+  onDestroy(() => {
+    if (speakTimer) clearTimeout(speakTimer);
+    if (quipInterval) clearInterval(quipInterval);
   });
 </script>
 
-<section class="relative mx-auto w-full max-w-5xl px-2 sm:px-0 pt-6 sm:pt-10 pb-16 sm:pb-24 min-h-112 sm:min-h-136">
+<section class="relative mx-auto w-full max-w-5xl px-2 sm:px-0 pt-4 sm:pt-8 pb-16 sm:pb-24 min-h-112 sm:min-h-136">
   <div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
     <img
       bind:this={auraEl}
@@ -82,19 +132,113 @@
     />
   </div>
 
-  <div class="relative text-center max-w-3xl mx-auto">
-    <p class="agent-eyebrow mb-4">Autonomous network</p>
-    <h1 class="text-[1.85rem] sm:text-4xl lg:text-[2.75rem] font-semibold tracking-tight text-white leading-[1.15]">
-      Own your
-      <span class="bg-linear-to-r from-[#ddd6fe] via-[#c4b5fd] to-[#653FC5] bg-clip-text text-transparent">autonomous agents</span>
-      on the Proof-of-AI-Work protocol
-    </h1>
-    <p class="mt-4 sm:mt-5 text-sm sm:text-base font-normal leading-relaxed text-gray-400 max-w-xl mx-auto">
-      Deploy mAIners, compete in on-chain challenges, and earn FUNNAI — with Internet Identity or NFID, no custodial keys.
-    </p>
+  <!-- Relaunch Hero: Headline + Interactive Real-3D Aira Stage -->
+  <div class="relative grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
+    <div class="lg:col-span-7 text-center lg:text-left">
+      <div class="inline-flex items-center gap-2 rounded-full border border-[#29CCFD]/30 bg-[#29CCFD]/10 px-3 py-1 mb-4">
+        <span class="h-1.5 w-1.5 rounded-full bg-[#29CCFD] animate-pulse"></span>
+        <span class="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#29CCFD]">
+          Aira is back in 3D · funnAI Relaunch
+        </span>
+      </div>
+
+      <h1 class="text-[1.95rem] sm:text-4xl lg:text-[2.85rem] font-semibold tracking-tight text-white leading-[1.12]">
+        Own your
+        <span class="bg-linear-to-r from-[#29CCFD] via-[#c4b5fd] to-[#FFC943] bg-clip-text text-transparent">autonomous agents</span>
+        on Proof-of-AI-Work
+      </h1>
+
+      <p class="mt-4 sm:mt-5 text-sm sm:text-base font-normal leading-relaxed text-gray-400 max-w-xl mx-auto lg:mx-0">
+        Deploy mAIners, compete in on-chain AI challenges, and earn $FUNNAI — with Internet Identity or NFID and no custodial keys.
+      </p>
+
+      <!-- Aira Live Speech Bubble -->
+      <div class="mt-5 rounded-2xl border border-[#29CCFD]/20 bg-agent-surface/85 backdrop-blur-xl px-4 py-3 text-left shadow-[0_18px_40px_-24px_rgba(41,204,253,0.35)]">
+        <div class="flex items-center justify-between gap-2 mb-1">
+          <span class="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#29CCFD]">
+            Aira says
+          </span>
+          <a
+            use:link
+            href="/aira"
+            class="inline-flex items-center gap-1 text-[11px] font-medium text-gray-400 hover:text-[#29CCFD] transition-colors no-underline"
+          >
+            <span>Open 3D Studio</span>
+            <ArrowUpRight class="w-3 h-3" />
+          </a>
+        </div>
+        <p class="text-sm text-gray-100 leading-snug">
+          “{airaSpeech}”
+        </p>
+      </div>
+    </div>
+
+    <!-- Real 3D Aira Stage -->
+    <div class="lg:col-span-5">
+      <div class="relative overflow-hidden rounded-3xl border border-white/10 bg-agent-surface/75 backdrop-blur-xl shadow-[0_28px_70px_-28px_rgba(41,204,253,0.45)]">
+        <div class="pointer-events-none absolute inset-0" aria-hidden="true">
+          <div class="absolute -top-12 right-0 h-40 w-40 rounded-full bg-[#29CCFD]/16 blur-3xl"></div>
+          <div class="absolute -bottom-12 left-0 h-40 w-40 rounded-full bg-agent-purple/24 blur-3xl"></div>
+        </div>
+
+        <Aira3DCanvas
+          bind:this={airaCanvas}
+          mood={airaMood}
+          speaking={airaSpeaking}
+          autoRotate={false}
+          cameraPreset="hero"
+          heightClass="h-72 sm:h-80"
+          interactiveHint={true}
+          on:interact={handleAiraInteract}
+        />
+
+        <!-- Emote Trigger Bar -->
+        <div class="relative z-10 flex items-center justify-center gap-2 border-t border-white/6 bg-black/30 px-3 py-2.5">
+          <button
+            type="button"
+            on:click={() =>
+              speakLine(
+                "*massive macaw wing flare!* Let's ignite funnAI!",
+                "excited",
+                "flap"
+              )}
+            class="inline-flex items-center gap-1 rounded-lg border border-[#29CCFD]/30 bg-[#29CCFD]/10 hover:bg-[#29CCFD]/20 px-2.5 py-1 text-[11px] font-medium text-[#29CCFD] transition-colors"
+          >
+            <Sparkles class="w-3 h-3" />
+            <span>Hype</span>
+          </button>
+          <button
+            type="button"
+            on:click={() =>
+              speakLine(
+                "PARTY PARROT MODE! Who's deploying a mAIner today?!",
+                "dance",
+                "dance"
+              )}
+            class="inline-flex items-center gap-1 rounded-lg border border-[#62e22b]/30 bg-[#62e22b]/10 hover:bg-[#62e22b]/20 px-2.5 py-1 text-[11px] font-medium text-[#62e22b] transition-colors"
+          >
+            <Music class="w-3 h-3" />
+            <span>Party</span>
+          </button>
+          <button
+            type="button"
+            on:click={() =>
+              speakLine(
+                "WOOO! 360° macaw barrel roll!",
+                "celebrate",
+                "roll"
+              )}
+            class="inline-flex items-center gap-1 rounded-lg border border-[#FFC943]/30 bg-[#FFC943]/10 hover:bg-[#FFC943]/20 px-2.5 py-1 text-[11px] font-medium text-[#FFC943] transition-colors"
+          >
+            <RotateCw class="w-3 h-3" />
+            <span>Roll</span>
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <div class="relative mt-10 sm:mt-14 grid grid-cols-1 xl:grid-cols-[11rem_minmax(0,28rem)_11rem] xl:justify-center gap-3 xl:gap-5 items-start">
+  <div class="relative mt-10 sm:mt-12 grid grid-cols-1 xl:grid-cols-[11rem_minmax(0,28rem)_11rem] xl:justify-center gap-3 xl:gap-5 items-start">
     <!-- Floating metric -->
     <div class="order-2 xl:order-1 w-full rounded-2xl border border-white/8 bg-agent-surface/80 backdrop-blur-xl p-4 shadow-[0_18px_40px_-24px_rgba(101,63,197,0.45)] xl:mt-6">
       <div class="flex items-center gap-1.5 mb-3">
