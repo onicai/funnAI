@@ -194,6 +194,13 @@ export function createAiraRig(THREE: ThreeModule): AiraRigController {
     roughness: 0.48,
     metalness: 0.02,
   });
+  const matBlush = new THREE.MeshStandardMaterial({
+    color: 0xff8f80,
+    roughness: 0.55,
+    metalness: 0.0,
+    transparent: true,
+    opacity: 0.72,
+  });
   const matPink = new THREE.MeshStandardMaterial({
     color: BRAND_COLORS.pink,
     roughness: 0.32,
@@ -291,29 +298,47 @@ export function createAiraRig(THREE: ThreeModule): AiraRigController {
     headGroup.add(crest);
   }
 
-  // Cream facial cheek patches + face bridge (recessed cleanly behind eyes & beak)
+  // Cream facial cheek patches + face bridge (positioned cleanly on front face surface like 2D logo)
   const cheekGeo = new THREE.SphereGeometry(0.32, 24, 20);
+  const blushGeo = new THREE.SphereGeometry(0.095, 16, 12);
+  const smileCreaseGeo = new THREE.TorusGeometry(0.062, 0.011, 8, 16, Math.PI * 0.52);
+  const matInkBasic = new THREE.MeshBasicMaterial({ color: BRAND_COLORS.ink });
   for (const side of [-1, 1]) {
     const cheek = new THREE.Mesh(cheekGeo, matCream);
-    cheek.scale.set(0.86, 0.94, 0.52);
-    cheek.position.set(side * 0.22, -0.02, 0.27);
+    cheek.scale.set(0.92, 0.96, 0.68);
+    cheek.position.set(side * 0.21, -0.09, 0.365);
     cheek.rotation.y = side * 0.36;
     headGroup.add(cheek);
+
+    // Warm rosy cheek blush for a bright, cheerful smile
+    const blush = new THREE.Mesh(blushGeo, matBlush);
+    blush.scale.set(1.08, 0.58, 0.25);
+    blush.position.set(side * 0.305, -0.115, 0.495);
+    blush.rotation.y = side * 0.48;
+    headGroup.add(blush);
+
+    // Upward-curving corner smile crease matching the 2D Aira grin
+    const smileCrease = new THREE.Mesh(smileCreaseGeo, matInkBasic);
+    smileCrease.position.set(side * 0.195, -0.098, 0.528);
+    smileCrease.rotation.y = side * 0.38;
+    smileCrease.rotation.z = side > 0 ? -Math.PI * 0.44 : Math.PI * 0.92;
+    headGroup.add(smileCrease);
   }
   const chinPatch = new THREE.Mesh(
     new THREE.SphereGeometry(0.28, 20, 16),
     matCream
   );
-  chinPatch.scale.set(1.02, 0.72, 0.50);
-  chinPatch.position.set(0, -0.22, 0.29);
+  chinPatch.scale.set(1.05, 0.78, 0.68);
+  chinPatch.position.set(0, -0.23, 0.355);
   headGroup.add(chinPatch);
 
-  // Big Expressive Eyes (left & right with clean blinking eyelids)
+  // Big Expressive Eyes (left & right with clean blinking eyelids & happy arched brows)
   const eyelids: THREE_NS.Mesh[] = [];
   const eyeGroups: THREE_NS.Group[] = [];
   const pupilGroups: THREE_NS.Group[] = [];
+  const brows: Array<{ mesh: THREE_NS.Mesh; side: -1 | 1; baseZ: number }> = [];
 
-  for (const side of [-1, 1]) {
+  for (const side of [-1, 1] as const) {
     const eyeGroup = new THREE.Group();
     eyeGroup.position.set(side * 0.24, 0.11, 0.49);
     eyeGroup.rotation.y = side * 0.34;
@@ -323,7 +348,7 @@ export function createAiraRig(THREE: ThreeModule): AiraRigController {
     // Dark ink border ring
     const rim = new THREE.Mesh(
       new THREE.TorusGeometry(0.145, 0.022, 12, 28),
-      new THREE.MeshBasicMaterial({ color: BRAND_COLORS.ink })
+      matInkBasic
     );
     rim.position.z = 0.02;
     eyeGroup.add(rim);
@@ -389,14 +414,16 @@ export function createAiraRig(THREE: ThreeModule): AiraRigController {
     eyeGroup.add(lid);
     eyelids.push(lid);
 
-    // Expressive eyebrow arc
+    // Cheerful symmetrical curved eyebrow arch centered cleanly above each eye
     const brow = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.018, 0.14, 6, 12),
-      new THREE.MeshBasicMaterial({ color: BRAND_COLORS.ink })
+      new THREE.TorusGeometry(0.116, 0.015, 10, 22, Math.PI * 0.56),
+      matInkBasic
     );
-    brow.position.set(0, 0.195, 0.03);
-    brow.rotation.z = Math.PI / 2 - side * 0.22;
+    const baseZ = Math.PI * 0.22;
+    brow.position.set(0, 0.102, 0.036);
+    brow.rotation.z = baseZ;
     eyeGroup.add(brow);
+    brows.push({ mesh: brow, side, baseZ });
   }
 
   // Chunky Golden Curved Parrot Beak + Articulated Lower Jaw + Pink Tongue
@@ -427,33 +454,33 @@ export function createAiraRig(THREE: ThreeModule): AiraRigController {
   beakShine2.position.set(-0.085, 0.15, 0.08);
   beakGroup.add(beakShine2);
 
-  // Mouth cavity backing
+  // Mouth cavity backing (wide cheerful smile rather than tall O)
   const mouthCavity = new THREE.Mesh(
-    new THREE.SphereGeometry(0.16, 16, 12),
+    new THREE.SphereGeometry(0.15, 16, 12),
     matMouth
   );
-  mouthCavity.scale.set(0.95, 0.72, 0.85);
-  mouthCavity.position.set(0, -0.04, 0.06);
+  mouthCavity.scale.set(1.06, 0.54, 0.85);
+  mouthCavity.position.set(0, -0.02, 0.065);
   beakGroup.add(mouthCavity);
 
   // Lower mandible pivot (opens when talking/smiling/celebrating)
   const lowerBeakPivot = new THREE.Group();
-  lowerBeakPivot.position.set(0, -0.05, 0.03);
+  lowerBeakPivot.position.set(0, -0.035, 0.035);
   beakGroup.add(lowerBeakPivot);
 
   const lowerBeakGeo = makeCurvedBeakGeometry(THREE, 0.34, 0.15, 0.02);
   const lowerBeak = new THREE.Mesh(lowerBeakGeo, matAmber);
   lowerBeak.rotation.x = 0.22;
-  lowerBeak.scale.set(0.92, 0.65, 1.0);
+  lowerBeak.scale.set(0.96, 0.62, 1.0);
   addOutline(THREE, lowerBeak, 1.07);
   lowerBeakPivot.add(lowerBeak);
 
   const tongue = new THREE.Mesh(
-    new THREE.SphereGeometry(0.085, 14, 12),
+    new THREE.SphereGeometry(0.088, 14, 12),
     matPink
   );
-  tongue.scale.set(0.85, 0.45, 1.3);
-  tongue.position.set(0, 0.025, 0.12);
+  tongue.scale.set(0.98, 0.46, 1.32);
+  tongue.position.set(0, 0.028, 0.13);
   lowerBeakPivot.add(tongue);
 
   // ── 3. Articulated 3-Color Layered Wings ──────────────────────────────────────
@@ -762,7 +789,7 @@ export function createAiraRig(THREE: ThreeModule): AiraRigController {
     const floatY = Math.sin(elapsed * hoverFreq) * hoverAmp * motionScale;
     rigGroup.position.y = floatY;
 
-    let targetRotX = mood === "sleepy" ? 0.14 : mood === "hungry" ? 0.09 : 0.0;
+    let targetRotX = mood === "sleepy" ? 0.1 : -0.03;
     let targetRotY = pointerX * 0.28 * motionScale;
     let targetRotZ = Math.sin(elapsed * 1.4) * 0.04 * motionScale;
 
@@ -798,12 +825,14 @@ export function createAiraRig(THREE: ThreeModule): AiraRigController {
 
     // Head tracking + dance bob
     const headPitch =
-      (mood === "sleepy" ? 0.24 : -pointerY * 0.22) * motionScale +
+      (mood === "sleepy" ? 0.18 : -0.04 - pointerY * 0.22) * motionScale +
       (isSquawking ? Math.sin(elapsed * 22) * 0.07 : 0);
     const headYaw = pointerX * 0.38 * motionScale;
     const headRoll = isDancing
       ? Math.sin(elapsed * 10.5 + 0.6) * 0.2
-      : -pointerX * 0.08 * motionScale;
+      : mood === "hungry"
+        ? 0.09 + Math.sin(elapsed * 2.2) * 0.05 - pointerX * 0.08 * motionScale
+        : -pointerX * 0.08 * motionScale;
 
     headGroup.rotation.x = THREE.MathUtils.lerp(headGroup.rotation.x, headPitch, safeDt * 10);
     headGroup.rotation.y = THREE.MathUtils.lerp(headGroup.rotation.y, headYaw, safeDt * 10);
@@ -823,6 +852,25 @@ export function createAiraRig(THREE: ThreeModule): AiraRigController {
       );
     }
 
+    // Happy curved eyebrow arches lift naturally by mood (never worried / \)
+    const browLift =
+      mood === "sleepy"
+        ? -0.012
+        : isCelebrating || mood === "excited" || isDancing
+          ? 0.024
+          : 0.014;
+    for (const b of brows) {
+      const targetBrowY = 0.102 + browLift + (isSquawking ? Math.abs(Math.sin(elapsed * 16)) * 0.01 : 0);
+      const targetBrowZ =
+        mood === "sleepy"
+          ? b.baseZ - b.side * 0.04
+          : mood === "hungry"
+            ? b.baseZ + (b.side > 0 ? 0.05 : -0.02)
+            : b.baseZ;
+      b.mesh.position.y = THREE.MathUtils.lerp(b.mesh.position.y, targetBrowY, safeDt * 10);
+      b.mesh.rotation.z = THREE.MathUtils.lerp(b.mesh.rotation.z, targetBrowZ, safeDt * 10);
+    }
+
     // Eyelids (hidden when wide open, rotates down smoothly on blink/sleepy)
     const sleepyClose = mood === "sleepy" ? 0.55 : 0;
     const blinkFactor = Math.max(blinkAmount, sleepyClose);
@@ -833,13 +881,14 @@ export function createAiraRig(THREE: ThreeModule): AiraRigController {
     }
 
     // Beak smile & speaking chatter
-    let jawOpen = 0.28; // default happy open smile matching the logo!
-    if (mood === "sleepy") jawOpen = 0.04;
-    else if (mood === "hungry") jawOpen = 0.16 + Math.abs(Math.sin(elapsed * 5)) * 0.18;
-    else if (isCelebrating) jawOpen = 0.42;
+    let jawOpen = 0.34; // cheerful open smile matching the logo!
+    if (mood === "sleepy") jawOpen = 0.1;
+    else if (mood === "hungry") jawOpen = 0.24 + Math.abs(Math.sin(elapsed * 5.2)) * 0.16;
+    else if (mood === "excited" || isDancing) jawOpen = 0.39;
+    else if (isCelebrating) jawOpen = 0.44;
 
     if (isSquawking) {
-      jawOpen = 0.18 + Math.abs(Math.sin(elapsed * 20)) * 0.36;
+      jawOpen = 0.24 + Math.abs(Math.sin(elapsed * 20)) * 0.32;
     }
     lowerBeakPivot.rotation.x = THREE.MathUtils.lerp(
       lowerBeakPivot.rotation.x,
