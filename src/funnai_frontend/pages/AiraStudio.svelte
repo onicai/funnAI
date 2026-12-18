@@ -5,7 +5,9 @@
     Camera,
     CheckCircle2,
     Circle,
+    Cpu,
     Flame,
+    Loader2,
     MessageCircle,
     Music,
     RotateCw,
@@ -14,6 +16,7 @@
     Zap,
   } from "@lucide/svelte";
   import Aira3DCanvas from "../components/aira/Aira3DCanvas.svelte";
+  import AiraActionCardView from "../components/aira/AiraActionCardView.svelte";
   import Footer from "../components/funnai/Footer.svelte";
   import {
     airaLevelInfo,
@@ -21,13 +24,16 @@
     fleetSnapshot,
     type AiraAction,
     type AiraMood,
-    type CameraPreset,
   } from "../stores/airaStore";
+  import { type CameraPreset } from "../stores/airaStore";
+  import { getPokeLine, buildIgniteShareText } from "../helpers/airaPersonality";
   import {
-    buildIgniteShareText,
-    generateAiraReply,
-    getPokeLine,
-  } from "../helpers/airaPersonality";
+    ensureAiraWebLlmEngine,
+    isWebGpuAvailable,
+    planAiraTurn,
+    type AiraActionCard,
+    type AiraBrainMode,
+  } from "../helpers/airaCommandEngine";
   import { DailyMetricsService } from "../helpers/DailyMetricsService";
   import { TokenRewardsService } from "../helpers/TokenRewardsService";
   import {
@@ -36,17 +42,35 @@
   } from "../helpers/rewardSchedule";
   import { store } from "../stores/store";
 
+  interface ChatMessage {
+    id: string;
+    sender: "aira" | "user";
+    text: string;
+    metaBadge?: string;
+    actionCard?: AiraActionCard;
+  }
+
   let airaCanvas: Aira3DCanvas;
   let mood: AiraMood = "excited";
   let speaking = false;
   let autoRotate = true;
   let cameraPreset: CameraPreset = "hero";
 
+  let brainMode: AiraBrainMode = "classifier";
+  let webgpuSupported = isWebGpuAvailable();
+  let webLlmLoading = false;
+  let webLlmReady = false;
+  let webLlmProgress = "";
+  let webLlmError = "";
+
   let promptInput = "";
-  let messages: Array<{ sender: "aira" | "user"; text: string }> = [
+  let isThinking = false;
+  let messages: ChatMessage[] = [
     {
+      id: "welcome",
       sender: "aira",
-      text: "SQUAWK! Welcome to my 3D Nest! Drag me 360°, trigger a Party Parrot dance, or ask me about your mAIners & Proof-of-AI-Work!",
+      text: 'SQUAWK! Welcome to my 3D Nest! Ask me naturally to inspect mAIners ("Check mAIner #1"), diagnose health, switch burn rates ("Set #1 burn High"), or quote a top-up ("Top up lowest 2 ICP")!',
+      metaBadge: "TF-IDF Classifier · Ready",
     },
   ];
 
@@ -109,10 +133,11 @@
 
   const QUICK_PROMPTS = [
     "Check my fleet",
+    "Run health check",
+    "Set #1 burn High",
+    "Top up lowest 2 ICP",
+    "Daily briefing",
     "Roast my mAIners",
-    "Next reward drop?",
-    "How does PoAIW work?",
-    "Do a barrel roll!",
   ];
 
   $: igniteQuests = [
@@ -143,15 +168,69 @@
     },
   ];
 
-  function pushAiraLine(text: string, nextMood: AiraMood, action: AiraAction) {
+  function makeMsgId(): string {
+    return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function pushAiraLine(
+    text: string,
+    nextMood: AiraMood,
+    action: AiraAction,
+    options?: { metaBadge?: string; actionCard?: AiraActionCard }
+  ) {
     mood = nextMood;
     speaking = true;
     airaCanvas?.triggerEmote(action);
-    messages = [...messages.slice(-7), { sender: "aira", text }];
+    messages = [
+      ...messages.slice(-11),
+      {
+        id: makeMsgId(),
+        sender: "aira",
+        text,
+        metaBadge: options?.metaBadge,
+        actionCard: options?.actionCard,
+      },
+    ];
     if (speakTimer) clearTimeout(speakTimer);
     speakTimer = setTimeout(() => {
       speaking = false;
     }, 1500);
+  }
+
+  function updateMessageCard(msgId: string, updater: (card: AiraActionCard) => AiraActionCard) {
+    messages = messages.map((m) =>
+      m.id === msgId && m.actionCard ? { ...m, actionCard: updater(m.actionCard) } : m
+    );
+  }
+
+  async function toggleBrainMode(nextMode: AiraBrainMode) {
+    if (nextMode === "classifier") {
+      brainMode = "classifier";
+      return;
+    }
+    if (!webgpuSupported) {
+      webLlmError = "WebGPU is unavailable in this browser — using fast in-browser classifier.";
+      return;
+    }
+    if (webLlmReady) {
+      brainMode = "webllm";
+      return;
+    }
+    webLlmLoading = true;
+    webLlmError = "";
+    try {
+      await ensureAiraWebLlmEngine((progress) => {
+        webLlmProgress = progress;
+      });
+      webLlmReady = true;
+      brainMode = "webllm";
+    } catch (err) {
+      webLlmError =
+        err instanceof Error ? err.message : "Could not load WebGPU LLM — using classifier.";
+      brainMode = "classifier";
+    } finally {
+      webLlmLoading = false;
+    }
   }
 
   function handleInteract(e: CustomEvent<{ action: AiraAction }>) {
@@ -166,20 +245,40 @@
     pushAiraLine(line, nextMood, e.detail.action);
   }
 
-  function sendPrompt(preset?: string) {
+  async function sendPrompt(preset?: string) {
     const text = (preset ?? promptInput).trim();
-    if (!text) return;
+    if (!text || isThinking) return;
     if (!preset) promptInput = "";
-    messages = [...messages.slice(-7), { sender: "user", text }];
+    messages = [...messages.slice(-11), { id: makeMsgId(), sender: "user", text }];
     airaProgress.recordAsk();
+    isThinking = true;
 
-    const reply = generateAiraReply(text, $fleetSnapshot, {
-      isAuthed: !!$store.isAuthed,
-      rewardPerChallenge,
-      nextDecreaseLabel,
-      activeMainersNetwork,
-    });
-    pushAiraLine(reply.answer, reply.mood, reply.action);
+    try {
+      const reply = await planAiraTurn(text, {
+        brainMode,
+        isAuthed: !!$store.isAuthed,
+        rewardPerChallenge,
+        nextDecreaseLabel,
+        activeMainersNetwork,
+      });
+      const pct = Math.round(reply.classification.confidence * 100);
+      const engineLabel =
+        reply.classification.engine === "webllm"
+          ? "WebGPU LLM"
+          : `Classifier · ${pct}%`;
+      const metaBadge = `${reply.classification.intent.replace(/_/g, " ")} (${engineLabel})`;
+      pushAiraLine(reply.answer, reply.mood, reply.action, {
+        metaBadge,
+        actionCard: reply.actionCard,
+      });
+    } finally {
+      isThinking = false;
+    }
+  }
+
+  function celebrateActionSuccess() {
+    mood = "celebrate";
+    airaCanvas?.triggerEmote("roll");
   }
 
   function downloadSnapshot() {
@@ -358,32 +457,80 @@
         <!-- Right: Talk to Aira + Ignite Quests -->
         <div class="lg:col-span-5 space-y-4">
           <!-- Talk to Aira -->
-          <div class="rounded-2xl border border-white/10 bg-agent-surface p-4 sm:p-5 space-y-4">
-            <div class="flex items-center justify-between">
+          <div class="rounded-2xl border border-white/10 bg-agent-surface p-4 sm:p-5 space-y-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <MessageCircle class="w-4 h-4 text-[#29CCFD]" />
                 <h2 class="text-sm font-semibold text-white">Talk to Aira</h2>
               </div>
-              <span class="text-[11px] text-gray-400 tabular-nums">
-                {#if activeMainersNetwork !== null}
-                  {activeMainersNetwork.toLocaleString()} active network mAIners
-                {:else}
-                  PoAIW Co-Pilot
-                {/if}
-              </span>
+
+              <!-- Brain Mode Switcher: Fast In-Browser Classifier vs Optional WebGPU LLM -->
+              <div class="flex items-center gap-1 rounded-xl border border-white/10 bg-black/30 p-0.5">
+                <button
+                  type="button"
+                  on:click={() => toggleBrainMode("classifier")}
+                  class="rounded-lg px-2 py-0.5 text-[10px] font-semibold transition-colors {brainMode === 'classifier'
+                    ? 'bg-[#29CCFD]/20 text-[#29CCFD]'
+                    : 'text-gray-400 hover:text-white'}"
+                >
+                  Classifier
+                </button>
+                <button
+                  type="button"
+                  on:click={() => toggleBrainMode("webllm")}
+                  disabled={webLlmLoading}
+                  title={webgpuSupported ? "Enable optional in-browser Qwen2.5 WebGPU LLM (0 canister cycles)" : "WebGPU unavailable on this browser"}
+                  class="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-semibold transition-colors {brainMode === 'webllm'
+                    ? 'bg-agent-purple/30 text-[#c4b5fd]'
+                    : 'text-gray-400 hover:text-white'} disabled:opacity-50"
+                >
+                  <Cpu class="w-2.5 h-2.5" />
+                  <span>{webLlmLoading ? "Loading…" : "WebGPU LLM"}</span>
+                </button>
+              </div>
             </div>
 
-            <div class="max-h-60 overflow-y-auto space-y-2.5 pr-1">
-              {#each messages as msg}
+            {#if activeMainersNetwork !== null || webLlmLoading || webLlmError}
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-400">
+                {#if activeMainersNetwork !== null}
+                  <span class="tabular-nums">{activeMainersNetwork.toLocaleString()} active network mAIners</span>
+                {:else}
+                  <span>Conversational PoAIW Co-Pilot</span>
+                {/if}
+                {#if webLlmLoading && webLlmProgress}
+                  <span class="text-[#c4b5fd] truncate max-w-[230px]">{webLlmProgress}</span>
+                {:else if webLlmError}
+                  <span class="text-amber-300">{webLlmError}</span>
+                {/if}
+              </div>
+            {/if}
+
+            <div class="max-h-72 overflow-y-auto space-y-2.5 pr-1">
+              {#each messages as msg (msg.id)}
                 <div
                   class="rounded-xl px-3.5 py-2.5 text-xs leading-relaxed {msg.sender === 'aira'
                     ? 'border border-[#29CCFD]/20 bg-[#29CCFD]/8 text-gray-100'
                     : 'ml-6 border border-white/10 bg-white/5 text-gray-300'}"
                 >
-                  <span class="block text-[10px] font-semibold uppercase tracking-wider mb-0.5 {msg.sender === 'aira' ? 'text-[#29CCFD]' : 'text-gray-500'}">
-                    {msg.sender === "aira" ? "Aira" : "You"}
-                  </span>
-                  {msg.text}
+                  <div class="flex items-center justify-between gap-2 mb-1">
+                    <span class="text-[10px] font-semibold uppercase tracking-wider {msg.sender === 'aira' ? 'text-[#29CCFD]' : 'text-gray-500'}">
+                      {msg.sender === "aira" ? "Aira" : "You"}
+                    </span>
+                    {#if msg.metaBadge}
+                      <span class="rounded-full border border-white/10 bg-black/30 px-2 py-0.5 text-[9px] font-medium text-gray-400">
+                        {msg.metaBadge}
+                      </span>
+                    {/if}
+                  </div>
+                  <p class="whitespace-pre-line">{msg.text}</p>
+
+                  {#if msg.actionCard}
+                    <AiraActionCardView
+                      card={msg.actionCard}
+                      onSuccessEmote={celebrateActionSuccess}
+                      onCardUpdated={(next) => updateMessageCard(msg.id, () => next)}
+                    />
+                  {/if}
                 </div>
               {/each}
             </div>
@@ -392,8 +539,9 @@
               {#each QUICK_PROMPTS as qp}
                 <button
                   type="button"
+                  disabled={isThinking}
                   on:click={() => sendPrompt(qp)}
-                  class="rounded-lg border border-white/10 bg-white/4 hover:border-[#29CCFD]/40 hover:bg-[#29CCFD]/10 px-2.5 py-1 text-[11px] text-gray-300 hover:text-white transition-colors"
+                  class="rounded-lg border border-white/10 bg-white/4 hover:border-[#29CCFD]/40 hover:bg-[#29CCFD]/10 px-2.5 py-1 text-[11px] text-gray-300 hover:text-white transition-colors disabled:opacity-50"
                 >
                   {qp}
                 </button>
@@ -407,14 +555,19 @@
               <input
                 type="text"
                 bind:value={promptInput}
-                placeholder="Ask Aira anything…"
+                placeholder="Ask or command: e.g. 'Check #1' or 'Top up lowest 2 ICP'…"
                 class="flex-1 min-w-0 rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-xs text-white placeholder-gray-500 focus:border-[#29CCFD]/50 focus:outline-none"
               />
               <button
                 type="submit"
-                class="shrink-0 rounded-xl border border-[#29CCFD]/40 bg-[#29CCFD]/15 hover:bg-[#29CCFD]/25 px-3.5 py-2 text-xs font-semibold text-[#29CCFD] transition-colors"
+                disabled={isThinking}
+                class="inline-flex items-center gap-1 shrink-0 rounded-xl border border-[#29CCFD]/40 bg-[#29CCFD]/15 hover:bg-[#29CCFD]/25 px-3.5 py-2 text-xs font-semibold text-[#29CCFD] transition-colors disabled:opacity-50"
               >
-                Send
+                {#if isThinking}
+                  <Loader2 class="w-3.5 h-3.5 animate-spin" />
+                {:else}
+                  <span>Send</span>
+                {/if}
               </button>
             </form>
           </div>

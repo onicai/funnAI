@@ -11,6 +11,7 @@
     ArrowUpRight,
   } from "@lucide/svelte";
   import Aira3DCanvas from "./Aira3DCanvas.svelte";
+  import AiraActionCardView from "./AiraActionCardView.svelte";
   import {
     airaLevelInfo,
     airaProgress,
@@ -21,9 +22,12 @@
   } from "../../stores/airaStore";
   import {
     buildFleetStatusQuip,
-    generateAiraReply,
     getPokeLine,
   } from "../../helpers/airaPersonality";
+  import {
+    planAiraTurn,
+    type AiraActionCard,
+  } from "../../helpers/airaCommandEngine";
   import { TokenRewardsService } from "../../helpers/TokenRewardsService";
   import {
     formatRewardDecreaseWhen,
@@ -40,6 +44,8 @@
   let ctaLabel: string | undefined;
   let ctaTarget: "topup" | "marketplace" | "aira" | "dashboard" | undefined;
   let quickPrompt = "";
+  let isAsking = false;
+  let activeActionCard: AiraActionCard | null = null;
   let moodResetTimer: ReturnType<typeof setTimeout> | null = null;
   let speakTimer: ReturnType<typeof setTimeout> | null = null;
   let rewardPerChallenge: number | null = null;
@@ -60,8 +66,15 @@
     ctaTarget = quip.ctaTarget;
   }
 
-  function flashSpeech(text: string, tempMood: AiraMood, action: AiraAction, durationMs = 4500) {
+  function flashSpeech(
+    text: string,
+    tempMood: AiraMood,
+    action: AiraAction,
+    durationMs = 4500,
+    actionCard: AiraActionCard | null = null
+  ) {
     speechText = text;
+    activeActionCard = actionCard;
     overrideMood = tempMood;
     speaking = true;
     airaCanvas?.triggerEmote(action);
@@ -72,9 +85,11 @@
     }, 1400);
 
     if (moodResetTimer) clearTimeout(moodResetTimer);
-    moodResetTimer = setTimeout(() => {
-      overrideMood = null;
-    }, durationMs);
+    if (!actionCard) {
+      moodResetTimer = setTimeout(() => {
+        overrideMood = null;
+      }, durationMs);
+    }
   }
 
   function handleCanvasInteract(e: CustomEvent<{ action: AiraAction }>) {
@@ -94,18 +109,24 @@
     flashSpeech(line, tempMood, action, 4200);
   }
 
-  function submitQuickPrompt(preset?: string) {
+  async function submitQuickPrompt(preset?: string) {
     const text = (preset ?? quickPrompt).trim();
-    if (!text) return;
+    if (!text || isAsking) return;
     airaProgress.recordAsk();
-    const reply = generateAiraReply(text, $fleetSnapshot, {
-      isAuthed: !!$store.isAuthed,
-      rewardPerChallenge,
-      nextDecreaseLabel,
-      activeMainersNetwork: null,
-    });
     if (!preset) quickPrompt = "";
-    flashSpeech(reply.answer, reply.mood, reply.action, 6500);
+    isAsking = true;
+    try {
+      const reply = await planAiraTurn(text, {
+        brainMode: "classifier",
+        isAuthed: !!$store.isAuthed,
+        rewardPerChallenge,
+        nextDecreaseLabel,
+        activeMainersNetwork: null,
+      });
+      flashSpeech(reply.answer, reply.mood, reply.action, 7500, reply.actionCard ?? null);
+    } finally {
+      isAsking = false;
+    }
   }
 
   function handleCta() {
@@ -187,11 +208,17 @@
 
       <!-- Speech Bubble -->
       <div class="rounded-xl border border-white/10 bg-white/4 px-3.5 py-3">
-        <p class="text-sm leading-relaxed text-gray-100">
+        <p class="text-sm leading-relaxed text-gray-100 whitespace-pre-line">
           “{speechText}”
         </p>
 
-        {#if ctaLabel && ctaTarget}
+        {#if activeActionCard}
+          <AiraActionCardView
+            card={activeActionCard}
+            onSuccessEmote={() => airaCanvas?.triggerEmote("roll")}
+            onCardUpdated={(next) => (activeActionCard = next)}
+          />
+        {:else if ctaLabel && ctaTarget}
           <div class="mt-2.5 flex flex-wrap items-center gap-2">
             {#if ctaTarget === "marketplace"}
               <a
