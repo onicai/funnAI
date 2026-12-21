@@ -364,7 +364,8 @@ dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE togglePauseCyclesTopu
 
 A GameState timer checks the balance of every target canister at a fixed interval (6 hours on prd) and
 sends `topupCycles` from its own balance to each one below `thresholdCycles`. It skips a top-up that
-would take the GameState below its `PROTOCOL_CYCLES_BALANCE_BUFFER` (400 T) and logs it as an error.
+would take the GameState below its `PROTOCOL_CYCLES_BALANCE_BUFFER` (400 T) plus the cycles it still owes
+buyCycles buyers, and logs it as an error. A run that hangs for an hour on a call no longer blocks the next one.
 The GameState reads a balance with `canister_status`, so it must be a status viewer (or a controller)
 of each target. Status viewers survive upgrades and reinstalls of the target.
 
@@ -372,9 +373,12 @@ Check after every GameState upgrade. The schedule and targets survive the upgrad
 again by itself when the schedule is enabled.
 
 ```bash
-# Expect enabled = true, the targets below, and lastRunAt within the last interval.
+IDENTITY=$(awk 'NF && substr($1,1,1) != "#" {print $1; exit}' .icp-identity)
+
+# Expect enabled = true and the targets below. lastRunAt is in nanoseconds since the epoch; the restarted
+# timer runs one interval after the upgrade, so it can be up to two intervals old now.
 # The log holds the last 200 top-ups and errors, newest first.
-dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getAutoTopupAdmin
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getAutoTopupAdmin --identity $IDENTITY
 ```
 
 Set up the automatic top-ups (one time, after the release that introduces them). The steps change
@@ -407,29 +411,31 @@ AUTO_TOPUP_TARGETS=(
   "SUBNET_2_4_SHARE_SERVICE_LLM_3 10 10"
 )
 
-# 1. Make the GameState a status viewer of each target. Needs icp-cli: dfx has no status viewers.
-#    Expect the GameState under "status viewer:" in each status.
-#    Undo: icp canister settings update <id> --remove-status-viewer $SUBNET_0_1_GAMESTATE -n ic
+IDENTITY=$(awk 'NF && substr($1,1,1) != "#" {print $1; exit}' .icp-identity)
+
+# 1. Make the GameState a status viewer of each target. Needs icp-cli, with the deploy identity imported
+#    into it: dfx has no status viewers. Expect the GameState under "status viewer:" in each status.
+#    Undo: icp canister settings update <id> --remove-status-viewer $SUBNET_0_1_GAMESTATE -n ic --identity $IDENTITY
 for t in "${AUTO_TOPUP_TARGETS[@]}"; do
   read -r var threshold topup <<< "$t"
-  icp canister settings update ${(P)var} --add-status-viewer $SUBNET_0_1_GAMESTATE -n ic
-  icp canister status ${(P)var} -n ic | grep -A3 "Status visibility"
+  icp canister settings update ${(P)var} --add-status-viewer $SUBNET_0_1_GAMESTATE -n ic --identity $IDENTITY
+  icp canister status ${(P)var} -n ic --identity $IDENTITY | grep -A3 "Status visibility"
 done
 
 # 2. Register the targets. Undo: removeAutoTopupTargetAdmin '(principal "<id>")'
 for t in "${AUTO_TOPUP_TARGETS[@]}"; do
   read -r var threshold topup <<< "$t"
-  dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setAutoTopupTargetAdmin "(record { canisterId = principal \"${(P)var}\"; name = \"$var\"; thresholdCycles = ${threshold}_000_000_000_000 : nat; topupCycles = ${topup}_000_000_000_000 : nat })"
+  dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setAutoTopupTargetAdmin "(record { canisterId = principal \"${(P)var}\"; name = \"$var\"; thresholdCycles = ${threshold}_000_000_000_000 : nat; topupCycles = ${topup}_000_000_000_000 : nat })" --identity $IDENTITY
 done
 
 # 3. Run once by hand. Expect a record per target with balanceCycles = opt ... and error = null,
 #    and sentCycles > 0 only for the targets below their threshold.
 #    "Reading the balance failed" means that step 1 did not take for that target: STOP and check it.
-dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE runAutoTopupAdmin
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE runAutoTopupAdmin --identity $IDENTITY
 
 # 4. Start the timer. Undo: the same call with enabled = false
-dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setAutoTopupScheduleAdmin '(record { enabled = true; intervalSeconds = 21_600 : nat })'
-dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getAutoTopupAdmin
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setAutoTopupScheduleAdmin '(record { enabled = true; intervalSeconds = 21_600 : nat })' --identity $IDENTITY
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getAutoTopupAdmin --identity $IDENTITY
 ```
 
 The loops use zsh's `${(P)var}` to read the canister id from the variable that `var` names.
