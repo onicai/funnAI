@@ -377,10 +377,15 @@ again by itself when the schedule is enabled.
 IDENTITY=$(awk 'NF && substr($1,1,1) != "#" {print $1; exit}' .icp-identity)
 : ${IDENTITY:?no deploy identity in .icp-identity}
 
+# Canister ids come from the network's env file, not from the shell, which may still hold another network's
+target_id() { grep "^$1=" scripts/canister_ids-$NETWORK.env | cut -d'"' -f2; }
+GS=$(target_id SUBNET_0_1_GAMESTATE)
+: ${GS:?no GameState in canister_ids-$NETWORK.env}
+
 # Expect enabled = true and the targets below. lastRunAt is in nanoseconds since the epoch; the restarted
 # timer runs one interval after the upgrade, so it can be up to two intervals old now.
 # The log holds the last 200 top-ups and errors, newest first.
-dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getAutoTopupAdmin --identity $IDENTITY
+dfx canister --network $NETWORK call $GS getAutoTopupAdmin --identity $IDENTITY
 ```
 
 Set up the automatic top-ups (one time, after the release that introduces them). The steps change
@@ -389,6 +394,7 @@ on its own and check its result before the next one. The list is for prd; other 
 canisters and need their own list.
 
 ```bash
+# Run the block at the top of this section first: it sets IDENTITY, target_id and GS.
 # The targets: canister, threshold and top-up in T cycles.
 # The Judge, Challenger and mAInerCreator send cycles back to the GameState above 40 T: keep their threshold plus
 # top-up below that.
@@ -415,9 +421,6 @@ AUTO_TOPUP_TARGETS=(
   "SUBNET_2_4_SHARE_SERVICE_LLM_3 10 10"
 )
 
-# The canister id of a target, read from the network's env file and not from the shell,
-# which may still hold ids of another network
-target_id() { grep "^$1=" scripts/canister_ids-$NETWORK.env | cut -d'"' -f2; }
 ```
 
 Step 1: make the GameState a status viewer of each target. This needs icp-cli, with the deploy identity
@@ -431,11 +434,11 @@ for t in "${AUTO_TOPUP_TARGETS[@]}"; do
   if icp canister status $id -n ic --identity $IDENTITY | grep -q "Status visibility: Public"; then
     echo "SKIP $var: status is public"; continue
   fi
-  icp canister settings update $id --add-status-viewer $SUBNET_0_1_GAMESTATE -n ic --identity $IDENTITY || { echo "STOP at $var"; break; }
+  icp canister settings update $id --add-status-viewer $GS -n ic --identity $IDENTITY || { echo "STOP at $var"; break; }
 done
 
 # Expect the GameState under "status viewer:" for each target, and no STOP above. Otherwise STOP here.
-# Undo: icp canister settings update <id> --remove-status-viewer $SUBNET_0_1_GAMESTATE -n ic --identity $IDENTITY
+# Undo: icp canister settings update <id> --remove-status-viewer $GS -n ic --identity $IDENTITY
 for t in "${AUTO_TOPUP_TARGETS[@]}"; do
   read -r var threshold topup <<< "$t"
   echo "$var"; icp canister status $(target_id $var) -n ic --identity $IDENTITY | grep -A3 "Status visibility"
@@ -449,12 +452,12 @@ for t in "${AUTO_TOPUP_TARGETS[@]}"; do
   read -r var threshold topup <<< "$t"
   id=$(target_id $var)
   [[ -z $id ]] && { echo "STOP: $var is not in canister_ids-$NETWORK.env"; break; }
-  dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setAutoTopupTargetAdmin "(record { canisterId = principal \"$id\"; name = \"$var\"; thresholdCycles = ${threshold}_000_000_000_000 : nat; topupCycles = ${topup}_000_000_000_000 : nat })" --identity $IDENTITY | tr -d '\n' | grep -q "Ok = record" || { echo "STOP at $var"; break; }
+  dfx canister --network $NETWORK call $GS setAutoTopupTargetAdmin "(record { canisterId = principal \"$id\"; name = \"$var\"; thresholdCycles = ${threshold}_000_000_000_000 : nat; topupCycles = ${topup}_000_000_000_000 : nat })" --identity $IDENTITY | tr -d '\n' | grep -q "Ok = record" || { echo "STOP at $var"; break; }
 done
 
 # Expect all 20 targets, and no STOP above. Otherwise STOP here.
 # Undo: removeAutoTopupTargetAdmin '(principal "<id>")'
-dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getAutoTopupAdmin --identity $IDENTITY
+dfx canister --network $NETWORK call $GS getAutoTopupAdmin --identity $IDENTITY
 ```
 
 Step 3: run once by hand. Expect a record per target with `balanceCycles = opt ...` and `error = null`,
@@ -462,19 +465,20 @@ and `sentCycles` above 0 only for the targets below their threshold. "Reading th
 that step 1 did not take for that target: STOP and check it.
 
 ```bash
-dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE runAutoTopupAdmin --identity $IDENTITY
+dfx canister --network $NETWORK call $GS runAutoTopupAdmin --identity $IDENTITY
 ```
 
 Step 4: start the timer. Undo: the same call with `enabled = false`.
 
 ```bash
-dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setAutoTopupScheduleAdmin '(record { enabled = true; intervalSeconds = 21_600 : nat })' --identity $IDENTITY
-dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getAutoTopupAdmin --identity $IDENTITY
+dfx canister --network $NETWORK call $GS setAutoTopupScheduleAdmin '(record { enabled = true; intervalSeconds = 21_600 : nat })' --identity $IDENTITY
+dfx canister --network $NETWORK call $GS getAutoTopupAdmin --identity $IDENTITY
 ```
 
 To add a canister later, for example a new LLM, run steps 1 and 2 for that canister alone. To change a
 threshold or a top-up, call `setAutoTopupTargetAdmin` again with the new values: it replaces the entry.
-A top-up is at most 50 T.
+A top-up is at most 50 T, a threshold at most 1,000 T, and there are at most 50 targets. A mAIner
+can't be a target.
 
 ## Roll back the GameState
 
