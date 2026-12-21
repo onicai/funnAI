@@ -10,7 +10,8 @@ Players own mAIners, AI agents that answer challenges and earn the FUNNAI token.
 - [onicai/PoAIW](https://github.com/onicai/PoAIW) holds the protocol canisters, in Motoko,
   and the setup of the LLM canisters. It is a separate repo, cloned at `PoAIW/` inside this
   one and ignored by this repo's git. The scripts depend on that location. When `PoAIW/` is
-  missing, as in a new worktree, clone it there.
+  missing, as in a new worktree, clone it there. Git deletes that clone together with the
+  worktree, so push its branches first.
 - The main branch is `master` here and `main` in PoAIW.
 - A change that touches both repos uses the same branch name in both, with one PR per repo
   that links the other. Merge PoAIW first, then funnAI.
@@ -28,38 +29,45 @@ Players own mAIners, AI agents that answer challenges and earn the FUNNAI token.
 
 ## Calls to the canisters
 
-The networks `prd`, `testing` and `development` all run on mainnet. These rules hold for
-each of them, and for scripts as much as for single commands.
+Every network except `local` runs on mainnet: `prd`, `testing`, `development`, `demo`,
+`backup` and `ic`. These rules hold for each of them, and for scripts as much as for single
+commands.
 
-| Call                                                                                        | Who runs it                                                   |
-| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Query calls, canister status, info, metadata and logs                                       | Claude, without asking                                        |
-| Update calls, install, stop, start, settings, controllers, snapshots, timers, cycle top-ups | Claude, after the person approves                             |
-| Anything that moves ICP, FUNNAI or another token                                            | The person; Claude prepares the command and checks the result |
+| Call                                                                                                                   | Who runs it                                                   |
+| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Query calls, canister status, info, metadata and logs                                                                  | Claude, without asking                                        |
+| Update calls, create, install, reinstall, delete, stop, start, settings, controllers, snapshots, timers, cycle top-ups | Claude, after the person approves                             |
+| Anything that moves ICP, FUNNAI or another token                                                                       | The person; Claude prepares the command and checks the result |
 
 - A getter that is not declared `query` is an update call. `getCyclesFlowAdmin` is the one
   such getter that needs no approval.
 - To ask for approval, list for each call the canister by name and id, the exact command,
-  the expected result and how to undo it. A yes covers the listed calls, once each. It
-  counts only when the person typed it in this session.
-- Read a script before you run it: which identity it uses, what it changes, what it sends.
-  `scripts/upgrade_mainers.sh` and `scripts/official_topup.sh` send ICP, so the person runs
-  them.
+  the expected result and how to undo it, or that it cannot be undone. A yes covers the
+  listed calls, once each. It counts only when the person typed it in this session.
+- Read a script or an admin method before you call it: which identity it uses, what it
+  changes, what it sends. Some move tokens without saying so in their name, for example
+  `testDisbursementToTreasuryAdmin`, `retryCyclesSaleAdmin` and `closeCyclesSaleAdmin` on
+  GameState, most Treasury calls that act on liquidity positions or the pool, and
+  `scripts/upgrade_mainers.sh`, which tops up mAIners with ICP.
+- Never send cycles directly to a mAIner, also not with `scripts/topup.sh` or
+  `scripts/fund_mainers.sh`: the protocol burns most of them as an unofficial top-up.
+  The upgrade README describes the official flow.
 - Read the state before a call and check it after. Some flags are toggles, some calls return
   `Ok` before the work is done, and a call that timed out may still have run. Stop at the
   first unexpected result.
 - The deploy identity is the first line of the git-ignored `.icp-identity` in the root of
-  the main clone that is not blank or a comment. Pass it on every command. If the file is
-  missing, ask; never guess a name or use the active identity.
-- Never send cycles directly to a mAIner: the protocol burns most of them as an unofficial
-  top-up. The upgrade README describes the official flow.
+  the main clone that is not blank or a comment. Pass it to every `dfx` command with
+  `--identity <name>`. Scripts and `make` targets take no deploy identity and would use the
+  active one: put `DFX_IDENTITY=<name>` in front of them. The `--identity` of
+  `scripts/official_topup.sh` is the identity that pays the ICP, not the deploy identity.
+  If `.icp-identity` is missing, ask; never guess a name or fall back to the active identity.
 
 ## Upgrades
 
 - Deploy only merged code. Take the steps, and the decision whether the protocol must be
   paused, from `README-prd-upgrade-commands.md`. If a step is missing or wrong, settle it
   with the person and correct the README; do not improvise.
-- Each deploy updates `WASM-HASHES.md` with the new commit and hash.
+- Each deploy to prd updates `WASM-HASHES.md` with the new commit and hash.
 
 ## Changing code
 
@@ -69,7 +77,8 @@ each of them, and for scripts as much as for single commands.
   must stay compatible; ask before you build a change that needs a migration or a reinstall.
 - `src/declarations/` is generated. When a Candid interface changes, regenerate it with
   `dfx generate`, with the dfx version that CI pins, because newer versions emit different
-  code. Never edit it by hand, and do not regenerate it as part of a deploy.
+  code. Never edit it by hand. Regenerate it in the PR that changes the interface, not during
+  a deploy.
 - When a change alters how something is upgraded or configured, update the README in the
   same PR.
 
