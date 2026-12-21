@@ -8,6 +8,9 @@ export type AiraIntent =
   | "diagnose_health"
   | "recent_activity"
   | "daily_briefing"
+  | "performance_coach"
+  | "onboarding_concierge"
+  | "set_guardrail"
   | "roast"
   | "reward_schedule"
   | "poaiw_explain"
@@ -32,6 +35,8 @@ export interface AiraExtractedSlots {
   burnTier: BurnTier | null;
   icpAmount: number | null;
   tokenHint: "ICP" | "FUNNAI" | "BOB" | "ckBTC" | null;
+  runwayDays: number | null;
+  disableGuardrail: boolean;
 }
 
 export interface AiraClassificationResult {
@@ -119,6 +124,28 @@ const INTENT_EXEMPLARS: Record<Exclude<AiraIntent, "unknown">, string[]> = {
     "morning status report",
     "recommend next action for my mainers",
     "fleet priorities right now",
+  ],
+  performance_coach: [
+    "why isnt mainer #1 winning challenges",
+    "which mainer is performing best today",
+    "how did my mainers score and perform",
+    "coach me on burn rate and challenge yield",
+    "why are my submissions not winning",
+    "optimize my fleet performance",
+  ],
+  onboarding_concierge: [
+    "i have 15 icp what should i buy or deploy",
+    "compare marketplace floor price vs minting a new mainer",
+    "whats my best entry strategy with 20 icp",
+    "should i mint a new mainer or buy on marketplace",
+    "help me get started investing in funnai",
+  ],
+  set_guardrail: [
+    "alert me when runway drops below 3 days",
+    "set runway safety alert to 5 days",
+    "warn me if any mainer goes under 2 days",
+    "keep 4 days safety runway guardrail",
+    "turn off runway alerts",
   ],
   roast: [
     "roast my mainers",
@@ -338,6 +365,16 @@ export function extractSlots(rawPrompt: string): AiraExtractedSlots {
     }
   }
 
+  // Runway threshold & guardrail toggle extraction
+  let runwayDays: number | null = null;
+  const runwayMatch = lower.match(/(\d+(?:\.\d+)?)\s*(?:d|day|days)\b/);
+  if (runwayMatch) {
+    const val = Number(runwayMatch[1]);
+    if (Number.isFinite(val) && val > 0 && val <= 90) runwayDays = val;
+  }
+  const disableGuardrail =
+    /\b(?:turn\s*off|disable|clear|remove)\b/.test(lower) && /\b(?:alert|guardrail|warning|runway)\b/.test(lower);
+
   return {
     targetScope,
     mainerIndex,
@@ -345,6 +382,8 @@ export function extractSlots(rawPrompt: string): AiraExtractedSlots {
     burnTier,
     icpAmount,
     tokenHint,
+    runwayDays,
+    disableGuardrail,
   };
 }
 
@@ -375,16 +414,25 @@ export function classifyAiraPrompt(rawPrompt: string): AiraClassificationResult 
     let score = sims[0] * 0.78 + (sims[1] ?? sims[0]) * 0.22;
 
     // Gentle disambiguation boosts for explicit action verbs/slots
-    if (intent === "set_burn_rate" && (slots.burnTier || /\bburn\s*rate\b/.test(lower))) {
+    if (intent === "set_burn_rate" && (slots.burnTier || /\bburn\s*rate\b/.test(lower)) && !/\boptimi|\bcoach|\bwhy\b/.test(lower)) {
       score += 0.22;
     }
-    if (intent === "top_up" && (/\btop\s*up\b|\brefuel\b|\bfeed\b/.test(lower) || slots.icpAmount !== null)) {
+    if (intent === "top_up" && (/\btop\s*up\b|\brefuel\b|\bfeed\b/.test(lower) || (slots.icpAmount !== null && !/\bshould i buy\b|\bbest entry|\bmint\b|\bcompare\b|\bstrategy\b/.test(lower)))) {
       score += 0.22;
+    }
+    if (intent === "onboarding_concierge" && /\bbest entry|\bshould i buy|\bwhat should i buy|\bmint\b|\bcompare\b|\bget started|\bi have \d/.test(lower)) {
+      score += 0.26;
+    }
+    if (intent === "performance_coach" && /\bwhy isn|\bperform|\boptimiz|\bcoach|\bscore|\bbest mainer/.test(lower)) {
+      score += 0.25;
+    }
+    if (intent === "set_guardrail" && /\balert\b|\bguardrail\b|\bsafety\b|\bwarn\b/.test(lower)) {
+      score += 0.28;
     }
     if (intent === "diagnose_health" && /\bhealth\b|\bdiagnos|\bunhealthy|\bmaintenance/.test(lower)) {
       score += 0.2;
     }
-    if (intent === "inspect_mainer" && (slots.targetScope === "index" || slots.targetScope === "canister_prefix") && !slots.burnTier && slots.icpAmount === null && !/\btop\s*up\b/.test(lower)) {
+    if (intent === "inspect_mainer" && (slots.targetScope === "index" || slots.targetScope === "canister_prefix") && !slots.burnTier && slots.icpAmount === null && !/\btop\s*up\b|\bwhy isn|\bperform/.test(lower)) {
       score += 0.2;
     }
     if (intent === "roast" && /\broast\b/.test(lower)) score += 0.28;

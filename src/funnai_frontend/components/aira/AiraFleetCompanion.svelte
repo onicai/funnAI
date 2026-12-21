@@ -9,6 +9,7 @@
     Music,
     MessageCircle,
     ArrowUpRight,
+    ShieldAlert,
   } from "@lucide/svelte";
   import Aira3DCanvas from "./Aira3DCanvas.svelte";
   import AiraActionCardView from "./AiraActionCardView.svelte";
@@ -54,6 +55,12 @@
 
   $: fleetMood = deriveFleetMood($fleetSnapshot);
   $: activeMood = overrideMood ?? fleetMood;
+  $: guardrailTriggered =
+    $airaProgress.runwayAlertDays !== null &&
+    $fleetSnapshot.loaded &&
+    ($fleetSnapshot.inactive > 0 ||
+      ($fleetSnapshot.lowestRunwayDays !== null &&
+        $fleetSnapshot.lowestRunwayDays < $airaProgress.runwayAlertDays));
 
   $: if (!overrideMood) {
     const quip = buildFleetStatusQuip(
@@ -194,6 +201,16 @@
               +25 Daily Spark XP
             </span>
           {/if}
+          {#if guardrailTriggered}
+            <button
+              type="button"
+              on:click={() => submitQuickPrompt("daily briefing")}
+              class="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-400/35 px-2 py-0.5 text-[10px] font-medium text-amber-300 hover:bg-amber-500/25 transition-colors"
+            >
+              <ShieldAlert class="w-3 h-3" />
+              <span>&lt;{$airaProgress.runwayAlertDays}d Alert</span>
+            </button>
+          {/if}
         </div>
 
         <a
@@ -271,6 +288,15 @@
         >
           <RotateCw class="w-3 h-3 text-[#FFC943]" />
           <span>Barrel Roll</span>
+        </button>
+
+        <button
+          type="button"
+          on:click={() => submitQuickPrompt("optimize my fleet performance")}
+          class="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/4 hover:bg-[#29CCFD]/15 hover:border-[#29CCFD]/35 px-2.5 py-1 text-[11px] font-medium text-gray-300 hover:text-white transition-colors"
+        >
+          <Sparkles class="w-3 h-3 text-[#29CCFD]" />
+          <span>Coach Me</span>
         </button>
 
         <button

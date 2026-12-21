@@ -9,10 +9,16 @@
     Flame,
     Loader2,
     MessageCircle,
+    Mic,
+    MicOff,
     Music,
     RotateCw,
+    Server,
     Share2,
+    ShieldAlert,
     Sparkles,
+    Volume2,
+    VolumeX,
     Zap,
   } from "@lucide/svelte";
   import Aira3DCanvas from "../components/aira/Aira3DCanvas.svelte";
@@ -29,6 +35,7 @@
   import { getPokeLine, buildIgniteShareText } from "../helpers/airaPersonality";
   import {
     ensureAiraWebLlmEngine,
+    getAvailableLlmCanisterIds,
     isWebGpuAvailable,
     planAiraTurn,
     type AiraActionCard,
@@ -62,6 +69,26 @@
   let webLlmReady = false;
   let webLlmProgress = "";
   let webLlmError = "";
+  let customCanisterInput = $airaProgress.preferredLlmCanisterId || "";
+
+  let voiceReplyEnabled = false;
+  let isListening = false;
+  let speechRecognition: any = null;
+  let speechInputSupported =
+    typeof window !== "undefined" &&
+    ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
+
+  $: detectedLlmCanisters = (() => {
+    $store.userMainerAgentCanistersInfo;
+    return getAvailableLlmCanisterIds();
+  })();
+
+  $: guardrailBreached =
+    $airaProgress.runwayAlertDays !== null &&
+    $fleetSnapshot.loaded &&
+    ($fleetSnapshot.inactive > 0 ||
+      ($fleetSnapshot.lowestRunwayDays !== null &&
+        $fleetSnapshot.lowestRunwayDays < $airaProgress.runwayAlertDays));
 
   let promptInput = "";
   let isThinking = false;
@@ -132,12 +159,12 @@
   ];
 
   const QUICK_PROMPTS = [
-    "Check my fleet",
-    "Run health check",
+    "Why isn't #1 winning?",
+    "I have 15 ICP, best move?",
+    "Alert below 3d runway",
     "Set #1 burn High",
     "Top up lowest 2 ICP",
     "Daily briefing",
-    "Roast my mAIners",
   ];
 
   $: igniteQuests = [
@@ -203,9 +230,67 @@
     );
   }
 
+  function speakOutLoud(text: string) {
+    if (!voiceReplyEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const cleaned = text.replace(/\n+/g, ". ").slice(0, 280);
+      const utter = new SpeechSynthesisUtterance(cleaned);
+      utter.rate = 1.06;
+      utter.pitch = 1.15;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // ignore unsupported TTS
+    }
+  }
+
+  function toggleVoiceReply() {
+    voiceReplyEnabled = !voiceReplyEnabled;
+    if (!voiceReplyEnabled && typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
+
+  function toggleVoiceInput() {
+    if (!speechInputSupported || typeof window === "undefined") return;
+    if (isListening && speechRecognition) {
+      speechRecognition.stop();
+      isListening = false;
+      return;
+    }
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) return;
+    const rec = new SpeechRec();
+    rec.lang = "en-US";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (event: any) => {
+      const transcript = event?.results?.[0]?.[0]?.transcript?.trim();
+      isListening = false;
+      if (transcript) {
+        promptInput = transcript;
+        sendPrompt(transcript);
+      }
+    };
+    rec.onerror = () => {
+      isListening = false;
+    };
+    rec.onend = () => {
+      isListening = false;
+    };
+    speechRecognition = rec;
+    isListening = true;
+    rec.start();
+  }
+
   async function toggleBrainMode(nextMode: AiraBrainMode) {
+    webLlmError = "";
     if (nextMode === "classifier") {
       brainMode = "classifier";
+      return;
+    }
+    if (nextMode === "canister_llm") {
+      brainMode = "canister_llm";
       return;
     }
     if (!webgpuSupported) {
@@ -217,7 +302,6 @@
       return;
     }
     webLlmLoading = true;
-    webLlmError = "";
     try {
       await ensureAiraWebLlmEngine((progress) => {
         webLlmProgress = progress;
@@ -231,6 +315,10 @@
     } finally {
       webLlmLoading = false;
     }
+  }
+
+  function saveCanisterId() {
+    airaProgress.setPreferredLlmCanisterId(customCanisterInput);
   }
 
   function handleInteract(e: CustomEvent<{ action: AiraAction }>) {
@@ -256,6 +344,7 @@
     try {
       const reply = await planAiraTurn(text, {
         brainMode,
+        llmCanisterId: customCanisterInput.trim() || detectedLlmCanisters[0],
         isAuthed: !!$store.isAuthed,
         rewardPerChallenge,
         nextDecreaseLabel,
@@ -265,12 +354,15 @@
       const engineLabel =
         reply.classification.engine === "webllm"
           ? "WebGPU LLM"
-          : `Classifier · ${pct}%`;
+          : reply.classification.engine === "canister_llm"
+            ? "Canister LLM"
+            : `Classifier · ${pct}%`;
       const metaBadge = `${reply.classification.intent.replace(/_/g, " ")} (${engineLabel})`;
       pushAiraLine(reply.answer, reply.mood, reply.action, {
         metaBadge,
         actionCard: reply.actionCard,
       });
+      speakOutLoud(reply.answer);
     } finally {
       isThinking = false;
     }
@@ -462,9 +554,23 @@
               <div class="flex items-center gap-2">
                 <MessageCircle class="w-4 h-4 text-[#29CCFD]" />
                 <h2 class="text-sm font-semibold text-white">Talk to Aira</h2>
+                <button
+                  type="button"
+                  on:click={toggleVoiceReply}
+                  title={voiceReplyEnabled ? "Mute spoken Aira replies" : "Speak Aira replies aloud"}
+                  class="rounded-lg border p-1 transition-colors {voiceReplyEnabled
+                    ? 'border-[#29CCFD]/40 bg-[#29CCFD]/15 text-[#29CCFD]'
+                    : 'border-white/10 bg-white/4 text-gray-400 hover:text-white'}"
+                >
+                  {#if voiceReplyEnabled}
+                    <Volume2 class="w-3 h-3" />
+                  {:else}
+                    <VolumeX class="w-3 h-3" />
+                  {/if}
+                </button>
               </div>
 
-              <!-- Brain Mode Switcher: Fast In-Browser Classifier vs Optional WebGPU LLM -->
+              <!-- 3-Way Brain Switcher: Fast Classifier | WebGPU LLM | On-Chain llama_cpp_canister -->
               <div class="flex items-center gap-1 rounded-xl border border-white/10 bg-black/30 p-0.5">
                 <button
                   type="button"
@@ -485,10 +591,62 @@
                     : 'text-gray-400 hover:text-white'} disabled:opacity-50"
                 >
                   <Cpu class="w-2.5 h-2.5" />
-                  <span>{webLlmLoading ? "Loading…" : "WebGPU LLM"}</span>
+                  <span>{webLlmLoading ? "Loading…" : "WebGPU"}</span>
+                </button>
+                <button
+                  type="button"
+                  on:click={() => toggleBrainMode("canister_llm")}
+                  title="Route through an Own-mAIner or Aira llama_cpp_canister"
+                  class="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-semibold transition-colors {brainMode === 'canister_llm'
+                    ? 'bg-emerald-500/25 text-emerald-300'
+                    : 'text-gray-400 hover:text-white'}"
+                >
+                  <Server class="w-2.5 h-2.5" />
+                  <span>Canister</span>
                 </button>
               </div>
             </div>
+
+            {#if brainMode === "canister_llm"}
+              <div class="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-2.5 space-y-1.5">
+                <div class="flex items-center justify-between gap-2 text-[10px] text-emerald-300">
+                  <span class="font-semibold">On-Chain llama_cpp_canister Endpoint</span>
+                  {#if detectedLlmCanisters.length > 0}
+                    <span>{detectedLlmCanisters.length} canister(s) found</span>
+                  {/if}
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    bind:value={customCanisterInput}
+                    on:change={saveCanisterId}
+                    placeholder={detectedLlmCanisters[0] || "Paste llama_cpp_canister ID (e.g. xxxxx-cai)"}
+                    class="flex-1 min-w-0 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1 text-[11px] font-mono text-gray-200 placeholder-gray-500 focus:border-emerald-400/50 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    on:click={saveCanisterId}
+                    class="rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                  >
+                    Set
+                  </button>
+                </div>
+              </div>
+            {/if}
+
+            {#if guardrailBreached}
+              <button
+                type="button"
+                on:click={() => sendPrompt("Daily briefing")}
+                class="w-full flex items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200 hover:bg-amber-500/15 transition-colors text-left"
+              >
+                <span class="inline-flex items-center gap-1.5 font-medium">
+                  <ShieldAlert class="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>Guardrail &lt;{$airaProgress.runwayAlertDays}d triggered on your fleet</span>
+                </span>
+                <span class="text-[10px] font-semibold text-amber-300 shrink-0">View →</span>
+              </button>
+            {/if}
 
             {#if activeMainersNetwork !== null || webLlmLoading || webLlmError}
               <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-400">
@@ -555,9 +713,26 @@
               <input
                 type="text"
                 bind:value={promptInput}
-                placeholder="Ask or command: e.g. 'Check #1' or 'Top up lowest 2 ICP'…"
+                placeholder={isListening ? "Listening… speak your command" : "Ask, coach, set guardrail, or top up…"}
                 class="flex-1 min-w-0 rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-xs text-white placeholder-gray-500 focus:border-[#29CCFD]/50 focus:outline-none"
               />
+              {#if speechInputSupported}
+                <button
+                  type="button"
+                  on:click={toggleVoiceInput}
+                  disabled={isThinking}
+                  title={isListening ? "Stop voice input" : "Speak command to Aira"}
+                  class="shrink-0 rounded-xl border p-2 transition-colors {isListening
+                    ? 'border-[#FF223E]/60 bg-[#FF223E]/20 text-[#FF223E] animate-pulse'
+                    : 'border-white/10 bg-white/5 text-gray-300 hover:border-[#29CCFD]/40 hover:text-white'}"
+                >
+                  {#if isListening}
+                    <MicOff class="w-3.5 h-3.5" />
+                  {:else}
+                    <Mic class="w-3.5 h-3.5" />
+                  {/if}
+                </button>
+              {/if}
               <button
                 type="submit"
                 disabled={isThinking}

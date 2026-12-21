@@ -1,4 +1,4 @@
-import { Actor, type HttpAgent } from "@dfinity/agent";
+import { Actor } from "@dfinity/agent";
 import { IDL } from "@dfinity/candid";
 import { get } from "svelte/store";
 import { push } from "svelte-spa-router";
@@ -30,13 +30,14 @@ import {
   topUpAllMainersWithIcp,
   type BulkTopUpItemResult,
 } from "./bulkMainerTopUp";
-import { getBonusCyclesTopupInPercent, getIsProtocolActive } from "./gameState";
+import { getBonusCyclesTopupInPercent, getIsProtocolActive, getOwnAgentPrice, getSharedAgentPrice } from "./gameState";
 import { IcrcService } from "./IcrcService";
 import { mainerHealthService } from "./mainerHealthService";
 import { fetchTokens } from "./token_helpers";
 import { MarketplaceService } from "./marketplaceService";
+import { createAnonymousActorHelper } from "./utils/actorUtils";
 
-export type AiraBrainMode = "classifier" | "webllm";
+export type AiraBrainMode = "classifier" | "webllm" | "canister_llm";
 
 export interface ResolvedMainerTarget {
   index: number; // 1-based UI order
@@ -125,12 +126,11 @@ export async function ensureAiraWebLlmEngine(
 }
 
 /**
- * Optional on-chain llama_cpp_canister adapter (matching PoAIW's `new_chat` interface)
- * so an Own-mAIner or dedicated Aira LLM canister can classify intents inside DeAI.
+ * Protocol-exact llama_cpp_canister adapter (matching PoAIW's `InputRecord` = `{ args: [Text] }`
+ * and `new_chat` + `run_update` multi-step inference loop).
  */
 const llamaCppIdlFactory: IDL.InterfaceFactory = ({ IDL: T }) => {
-  const Arg = T.Record({ flag: T.Text, value: T.Text });
-  const InputRecord = T.Record({ args: T.Vec(Arg) });
+  const InputRecord = T.Record({ args: T.Vec(T.Text) });
   const OutputRecord = T.Record({
     status_code: T.Nat16,
     output: T.Text,
@@ -153,28 +153,86 @@ const llamaCppIdlFactory: IDL.InterfaceFactory = ({ IDL: T }) => {
       [T.Variant({ Ok: OutputRecord, Err: ApiError })],
       []
     ),
+    run_update: T.Func(
+      [InputRecord],
+      [T.Variant({ Ok: OutputRecord, Err: ApiError })],
+      []
+    ),
   });
 };
 
+export function getAvailableLlmCanisterIds(): string[] {
+  const s = get(store);
+  const progress = get(airaProgress);
+  const ids = new Set<string>();
+  if (progress.preferredLlmCanisterId) {
+    ids.add(progress.preferredLlmCanisterId);
+  }
+  for (const info of s.userMainerAgentCanistersInfo || []) {
+    if (Array.isArray(info?.llmCanisters)) {
+      for (const cid of info.llmCanisters) {
+        if (typeof cid === "string" && cid.trim()) ids.add(cid.trim());
+      }
+    }
+  }
+  return Array.from(ids);
+}
+
 export async function queryLlamaCppCanisterForAira(
   canisterId: string,
-  agent: HttpAgent,
   userPrompt: string,
   fleetSummary: string
-): Promise<string | null> {
-  const actor = Actor.createActor(llamaCppIdlFactory, { agent, canisterId }) as any;
-  const formattedPrompt =
-    `<|im_start|>system\nYou are Aira, the funnAI mascot copilot. Classify intent (check_fleet|inspect_mainer|set_burn_rate|top_up|diagnose_health|recent_activity|daily_briefing|roast|reward_schedule|poaiw_explain|marketplace|emote_roll|emote_dance) and answer concisely. Fleet: ${fleetSummary}<|im_end|>\n` +
-    `<|im_start|>user\n${userPrompt}<|im_end|>\n<|im_start|>assistant\n`;
-  const res = await actor.new_chat({
-    args: [
-      { flag: "-p", value: formattedPrompt },
-      { flag: "-n", value: "96" },
-      { flag: "--temp", value: "0.2" },
-    ],
-  });
-  if (res && "Ok" in res) return String(res.Ok.output || "");
-  return null;
+): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  try {
+    const s = get(store);
+    const existingAgent = s.gameStateCanisterActor
+      ? Actor.agentOf(s.gameStateCanisterActor)
+      : null;
+    const actor = existingAgent
+      ? (Actor.createActor(llamaCppIdlFactory, { agent: existingAgent, canisterId }) as any)
+      : (createAnonymousActorHelper(canisterId, llamaCppIdlFactory) as any);
+
+    const cacheId = `aira-${Date.now()}`;
+    const resetRes = await actor.new_chat({ args: ["--prompt-cache", cacheId] });
+    if (resetRes && "Err" in resetRes) {
+      return { ok: false, error: JSON.stringify(resetRes.Err) };
+    }
+
+    const formattedPrompt =
+      `<|im_start|>system\nYou are Aira, the funnAI parrot copilot. Respond ONLY with JSON: {"intent":"check_fleet|inspect_mainer|set_burn_rate|top_up|diagnose_health|recent_activity|daily_briefing|performance_coach|onboarding_concierge|set_guardrail|roast|reward_schedule|poaiw_explain|marketplace|emote_roll|emote_dance|help","reply":"concise reply <150 chars"}. Fleet: ${fleetSummary}<|im_end|>\n` +
+      `<|im_start|>user\n${userPrompt}<|im_end|>\n<|im_start|>assistant\n`;
+
+    let pendingPrompt = formattedPrompt;
+    let combined = "";
+    for (let step = 0; step < 8; step++) {
+      const updateRes = await actor.run_update({
+        args: [
+          "--prompt-cache",
+          cacheId,
+          "--prompt-cache-all",
+          "--simple-io",
+          "--no-display-prompt",
+          "-n",
+          "16",
+          "--temp",
+          "0.2",
+          "-p",
+          pendingPrompt,
+        ],
+      });
+      if (updateRes && "Err" in updateRes) {
+        return { ok: false, error: JSON.stringify(updateRes.Err) };
+      }
+      if (!updateRes || !("Ok" in updateRes)) break;
+      const rec = updateRes.Ok;
+      if (rec.output) combined += String(rec.output);
+      if (rec.prompt_remaining === "") pendingPrompt = "";
+      if (rec.generated_eog) break;
+    }
+    return { ok: true, text: combined.trim() };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 export function getUserMainerTargets(): ResolvedMainerTarget[] {
@@ -245,6 +303,52 @@ function formatMainerLine(m: ResolvedMainerTarget): string {
   return `#${m.index} (${m.id.slice(0, 5)}…) · ${statusTag} · ${tCycles}T cycles · ${m.cyclesBurnRateSetting} (${runway})`;
 }
 
+function parseStructuredLlmJson(
+  rawText: string,
+  heuristic: AiraClassificationResult,
+  engine: "webllm" | "canister_llm"
+): { classification: AiraClassificationResult; customReply?: string } | null {
+  const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) return null;
+  try {
+    const parsed = JSON.parse(jsonMatch[0]);
+    const allowed: AiraIntent[] = [
+      "check_fleet",
+      "inspect_mainer",
+      "set_burn_rate",
+      "top_up",
+      "diagnose_health",
+      "recent_activity",
+      "daily_briefing",
+      "performance_coach",
+      "onboarding_concierge",
+      "set_guardrail",
+      "roast",
+      "reward_schedule",
+      "poaiw_explain",
+      "marketplace",
+      "emote_roll",
+      "emote_dance",
+      "help",
+    ];
+    if (!allowed.includes(parsed.intent)) return null;
+    return {
+      classification: {
+        intent: parsed.intent,
+        confidence: 0.94,
+        engine,
+        slots: heuristic.slots,
+      },
+      customReply:
+        typeof parsed.reply === "string" && parsed.reply.trim().length > 0
+          ? parsed.reply.trim()
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function classifyWithWebLlm(
   prompt: string,
   snapshot: FleetSnapshot,
@@ -256,7 +360,7 @@ async function classifyWithWebLlm(
     const fleetDesc = `total=${snapshot.total}, active=${snapshot.active}, idle=${snapshot.inactive}, lowest=${targets[0]?.id?.slice(0, 5) ?? "none"}`;
     const systemPrompt =
       `You are Aira, the funnAI parrot mascot. Output ONLY valid JSON: ` +
-      `{"intent":"check_fleet|inspect_mainer|set_burn_rate|top_up|diagnose_health|recent_activity|daily_briefing|roast|reward_schedule|poaiw_explain|marketplace|emote_roll|emote_dance|help","reply":"short friendly sentence (<160 chars)"}. Fleet: ${fleetDesc}`;
+      `{"intent":"check_fleet|inspect_mainer|set_burn_rate|top_up|diagnose_health|recent_activity|daily_briefing|performance_coach|onboarding_concierge|set_guardrail|roast|reward_schedule|poaiw_explain|marketplace|emote_roll|emote_dance|help","reply":"short friendly sentence (<160 chars)"}. Fleet: ${fleetDesc}`;
 
     const out = await engine.chat.completions.create({
       messages: [
@@ -268,43 +372,35 @@ async function classifyWithWebLlm(
     });
 
     const rawText: string = out?.choices?.[0]?.message?.content?.trim() ?? "";
-    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return null;
-    const parsed = JSON.parse(jsonMatch[0]);
-    const allowed: AiraIntent[] = [
-      "check_fleet",
-      "inspect_mainer",
-      "set_burn_rate",
-      "top_up",
-      "diagnose_health",
-      "recent_activity",
-      "daily_briefing",
-      "roast",
-      "reward_schedule",
-      "poaiw_explain",
-      "marketplace",
-      "emote_roll",
-      "emote_dance",
-      "help",
-    ];
-    if (!allowed.includes(parsed.intent)) return null;
-
-    return {
-      classification: {
-        intent: parsed.intent,
-        confidence: 0.94,
-        engine: "webllm",
-        slots: heuristic.slots,
-      },
-      customReply:
-        typeof parsed.reply === "string" && parsed.reply.trim().length > 0
-          ? parsed.reply.trim()
-          : undefined,
-    };
+    return parseStructuredLlmJson(rawText, heuristic, "webllm");
   } catch (err) {
     console.warn("Aira WebLLM fallback to fast classifier:", err);
     return null;
   }
+}
+
+async function classifyWithCanisterLlm(
+  prompt: string,
+  snapshot: FleetSnapshot,
+  targets: ResolvedMainerTarget[],
+  canisterId: string
+): Promise<{ classification: AiraClassificationResult; customReply?: string; warning?: string } | null> {
+  if (!canisterId) return null;
+  const heuristic = classifyAiraPrompt(prompt);
+  const fleetDesc = `total=${snapshot.total}, active=${snapshot.active}, idle=${snapshot.inactive}, lowest=${targets[0]?.id?.slice(0, 5) ?? "none"}`;
+  const res = await queryLlamaCppCanisterForAira(canisterId, prompt, fleetDesc);
+  if ("error" in res) {
+    return {
+      classification: heuristic,
+      warning: `Canister LLM (${canisterId.slice(0, 5)}…) unavailable (${res.error}) — used fast classifier.`,
+    };
+  }
+  const parsed = parseStructuredLlmJson(res.text, heuristic, "canister_llm");
+  if (parsed) return parsed;
+  return {
+    classification: { ...heuristic, engine: "canister_llm" },
+    customReply: res.text.slice(0, 220) || undefined,
+  };
 }
 
 async function prepareBurnRateCard(
@@ -402,6 +498,7 @@ export async function planAiraTurn(
   rawPrompt: string,
   context: {
     brainMode: AiraBrainMode;
+    llmCanisterId?: string;
     isAuthed: boolean;
     rewardPerChallenge: number | null;
     nextDecreaseLabel: string;
@@ -413,6 +510,7 @@ export async function planAiraTurn(
 
   let classification = classifyAiraPrompt(rawPrompt);
   let llmCustomReply: string | undefined;
+  let llmWarning: string | undefined;
 
   if (context.brainMode === "webllm") {
     const llmOut = await classifyWithWebLlm(rawPrompt, snapshot, allTargets);
@@ -420,8 +518,40 @@ export async function planAiraTurn(
       classification = llmOut.classification;
       llmCustomReply = llmOut.customReply;
     }
+  } else if (context.brainMode === "canister_llm") {
+    const cid = context.llmCanisterId || getAvailableLlmCanisterIds()[0] || "";
+    const canisterOut = await classifyWithCanisterLlm(rawPrompt, snapshot, allTargets, cid);
+    if (canisterOut) {
+      classification = canisterOut.classification;
+      llmCustomReply = canisterOut.customReply;
+      llmWarning = canisterOut.warning;
+    }
   }
 
+  const resp = await planAiraTurnCore(
+    rawPrompt,
+    classification,
+    llmCustomReply,
+    snapshot,
+    allTargets,
+    context
+  );
+  return llmWarning ? { ...resp, answer: `${resp.answer}\n(${llmWarning})` } : resp;
+}
+
+async function planAiraTurnCore(
+  rawPrompt: string,
+  classification: AiraClassificationResult,
+  llmCustomReply: string | undefined,
+  snapshot: FleetSnapshot,
+  allTargets: ResolvedMainerTarget[],
+  context: {
+    isAuthed: boolean;
+    rewardPerChallenge: number | null;
+    nextDecreaseLabel: string;
+    activeMainersNetwork: number | null;
+  }
+): Promise<AiraTurnResponse> {
   const { intent, slots } = classification;
   const resolvedTargets = resolveTargetMainers(slots, allTargets);
 
@@ -429,7 +559,7 @@ export async function planAiraTurn(
   if (intent === "help") {
     return {
       answer:
-        'Try natural commands like: "Check my fleet", "Check mAIner #1", "Run health check", "Set #1 burn to High", "Top up lowest with 2 ICP", "Show recent submissions", "Any mAIners on Marketplace?", or "Daily briefing"!',
+        'Try natural commands: "Check my fleet", "Why isn\'t #1 winning?", "I have 15 ICP, what should I buy?", "Alert below 3d runway", "Set #1 burn High", "Top up lowest 2 ICP", "Run health check", or "Daily briefing"!',
       mood: "excited",
       action: "flap",
       classification,
@@ -466,7 +596,8 @@ export async function planAiraTurn(
     intent === "set_burn_rate" ||
     intent === "top_up" ||
     intent === "diagnose_health" ||
-    intent === "daily_briefing";
+    intent === "daily_briefing" ||
+    intent === "performance_coach";
 
   if (needsFleetAuth && !context.isAuthed) {
     return {
@@ -698,6 +829,149 @@ export async function planAiraTurn(
       action: "flap",
       classification,
       actionCard: { kind: "navigate", label: "Open Marketplace", route: "/marketplace" },
+    };
+  }
+
+  // Performance Coach ("Why isn't #2 winning?" / optimize burn rate)
+  if (intent === "performance_coach") {
+    if (allTargets.length === 0) {
+      return {
+        answer: "Adopt a mAIner first so I can analyze submission counts, burn rates, and cycle efficiency!",
+        mood: "idle",
+        action: "flap",
+        classification,
+        actionCard: { kind: "navigate", label: "Browse Marketplace", route: "/marketplace" },
+      };
+    }
+    const inspectList = resolvedTargets.length > 0 ? resolvedTargets : allTargets.slice(0, 4);
+    const reports = await Promise.all(
+      inspectList.map(async (m) => {
+        let recentCount = 0;
+        if (m.actor?.getRecentSubmittedResponsesAdmin) {
+          try {
+            const res = await m.actor.getRecentSubmittedResponsesAdmin();
+            if (res && "Ok" in res && Array.isArray(res.Ok)) recentCount = res.Ok.length;
+          } catch {
+            // ignore
+          }
+        }
+        return { m, recentCount };
+      })
+    );
+    const lines = reports.map(({ m, recentCount }) => {
+      const note =
+        m.uiStatus === "inactive"
+          ? "needs cycles to answer rounds"
+          : m.cyclesBurnRateSetting === "Low"
+            ? `Low burn (~1T/d) = fewer rounds (${recentCount} recent)`
+            : `${recentCount} recent submission${recentCount === 1 ? "" : "s"} @ ${m.cyclesBurnRateSetting}`;
+      return `#${m.index} (${m.id.slice(0, 5)}…): ${note}`;
+    });
+
+    const idleOne = reports.find((r) => r.m.uiStatus === "inactive");
+    if (idleOne) {
+      const card = await prepareTopUpCard([idleOne.m], slots);
+      return {
+        answer: `Coach scan:\n${lines.join("\n")}\nTop up inactive #${idleOne.m.index} to re-enter live challenges:`,
+        mood: "hungry",
+        action: "flap",
+        classification,
+        actionCard: card,
+      };
+    }
+    const lowBurnOne = reports.find((r) => r.m.cyclesBurnRateSetting === "Low" && (r.m.runwayDays ?? 0) > 6);
+    if (lowBurnOne) {
+      const card = await prepareBurnRateCard([lowBurnOne.m], "High");
+      return {
+        answer: `Coach scan:\n${lines.join("\n")}\n#${lowBurnOne.m.index} has healthy runway on Low burn — switching to High (~4T/d) increases challenge frequency:`,
+        mood: "excited",
+        action: "flap",
+        classification,
+        actionCard: card,
+      };
+    }
+    return {
+      answer: `Coach scan:\n${lines.join("\n")}${
+        context.rewardPerChallenge != null
+          ? `\nYield: ${context.rewardPerChallenge.toFixed(2)} $FUNNAI/challenge. Keep active canisters topped above 3d runway!`
+          : ""
+      }`,
+      mood: "excited",
+      action: "flap",
+      classification,
+    };
+  }
+
+  // Onboarding & Investment Concierge ("I have 15 ICP, what should I buy?")
+  if (intent === "onboarding_concierge") {
+    const [sharedPrice, ownPrice, marketRes] = await Promise.all([
+      getSharedAgentPrice().catch(() => 10),
+      getOwnAgentPrice().catch(() => 1500),
+      MarketplaceService.getAllListings().catch(() => ({ success: false, listings: [] as any[] })),
+    ]);
+    const listings = marketRes.success && Array.isArray(marketRes.listings) ? marketRes.listings : [];
+    const sorted = [...listings].sort(
+      (a, b) => Number(a.priceE8S ?? 0) - Number(b.priceE8S ?? 0)
+    );
+    const floorIcp = sorted.length > 0 ? Number(sorted[0].priceE8S ?? 0) / 100_000_000 : null;
+    const budget = slots.icpAmount;
+    const yieldLine =
+      context.rewardPerChallenge != null
+        ? `Live payout is ${context.rewardPerChallenge.toFixed(2)} $FUNNAI/challenge${
+            context.nextDecreaseLabel ? ` (next step-down ${context.nextDecreaseLabel})` : ""
+          }.`
+        : "";
+    const marketPart =
+      floorIcp !== null
+        ? `Marketplace currently has ${listings.length} listing(s) from ${floorIcp.toFixed(2)} ICP.`
+        : "Check Marketplace for pre-fueled community listings.";
+    const rec =
+      budget !== null && floorIcp !== null && budget >= floorIcp
+        ? `With ${budget} ICP, you can adopt a Marketplace mAIner right around ${floorIcp.toFixed(2)} ICP and keep ${(budget - floorIcp).toFixed(2)} ICP for cycle top-ups!`
+        : `Mint prices: Shared mAIner ~${sharedPrice} ICP · Own-LLM mAIner ~${ownPrice} ICP. ${marketPart}`;
+
+    return {
+      answer: `${rec} ${yieldLine}`.trim(),
+      mood: "excited",
+      action: "flap",
+      classification,
+      actionCard: {
+        kind: "navigate",
+        label: floorIcp !== null ? `Browse Marketplace (${floorIcp.toFixed(2)} ICP floor)` : "Browse Marketplace",
+        route: "/marketplace",
+      },
+    };
+  }
+
+  // Zero-Click Runway Alert Guardrail
+  if (intent === "set_guardrail") {
+    if (slots.disableGuardrail) {
+      airaProgress.setRunwayAlertDays(null);
+      return {
+        answer: "Runway safety alert cleared! Ask me anytime to set a threshold like \"Alert me below 3 days runway\".",
+        mood: "idle",
+        action: "squawk",
+        classification,
+      };
+    }
+    const days = slots.runwayDays ?? 3;
+    airaProgress.setRunwayAlertDays(days);
+    const breached = allTargets.filter((m) => (m.runwayDays ?? 0) < days);
+    if (breached.length > 0 && context.isAuthed) {
+      const card = await prepareTopUpCard(breached, slots);
+      return {
+        answer: `Guardrail armed (<${days}d runway)! ${breached.length} mAIner(s) (${breached.map((b) => `#${b.index}`).join(", ")}) are already below ${days}d — confirm a quick refill below:`,
+        mood: "hungry",
+        action: "flap",
+        classification,
+        actionCard: card,
+      };
+    }
+    return {
+      answer: `Guardrail armed! I'll flag any mAIner that drops below ${days} day${days === 1 ? "" : "s"} of cycle runway.`,
+      mood: "celebrate",
+      action: "flap",
+      classification,
     };
   }
 

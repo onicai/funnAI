@@ -55,6 +55,8 @@ export interface AiraProgressState {
   sharedSnapshotCount: number;
   askedCount: number;
   topUpCount: number;
+  runwayAlertDays: number | null;
+  preferredLlmCanisterId: string;
 }
 
 const PROGRESS_STORAGE_KEY = "funnai.aira.progress.v1";
@@ -83,6 +85,8 @@ const DEFAULT_PROGRESS: AiraProgressState = {
   sharedSnapshotCount: 0,
   askedCount: 0,
   topUpCount: 0,
+  runwayAlertDays: 3,
+  preferredLlmCanisterId: "",
 };
 
 function todayIso(): string {
@@ -195,6 +199,18 @@ function createAiraProgressStore() {
         ...prev,
         topUpCount: prev.topUpCount + 1,
         bondXp: prev.bondXp + 50,
+      }));
+    },
+    setRunwayAlertDays(days: number | null): void {
+      mutate((prev) => ({
+        ...prev,
+        runwayAlertDays: days,
+      }));
+    },
+    setPreferredLlmCanisterId(canisterId: string): void {
+      mutate((prev) => ({
+        ...prev,
+        preferredLlmCanisterId: canisterId.trim(),
       }));
     },
     reset(): void {
