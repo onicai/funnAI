@@ -42,7 +42,7 @@ echo -n "MAINER_SHARE_AGENT_0001        = $MAINER_SHARE_AGENT_0001 - "; dfx cani
 | [Judge](#upgrade-the-judge)                                                                  | **Yes** | Pause the protocol                                                                      | To be on the safe side: an answer that is being scored when the Judge stops is lost for good                                                   |
 | [Token Ledger (FUNNAI)](https://github.com/onicai/PoAIW/blob/main/src/TokenLedger/README.md) | **Yes** | Pause the protocol                                                                      | A reward that fails to mint is lost for good; the pause also keeps the website from taking FUNNAI for a top-up that the GameState cannot check |
 | [mAInerCreator](#upgrade-the-mainercreator)                                                  | No      | Close the sale of new mAIners and the marketplace. Not possible yet: needs todo item 27 | A marketplace purchase during the stop takes the ICP without delivering the mAIner                                                             |
-| [LLMs](#upgrade-an-existing-llm)                                                             | No      | One LLM at a time, with the script; prove the first one before the others               | The script takes the LLM away from its controller first, and the other LLMs carry on                                                           |
+| [LLMs](#upgrade-an-existing-llm)                                                             | No      | One LLM at a time; prove the first one. Going back to before v0.23.0 needs a pause      | The script takes the LLM away from its controller first, and the other LLMs carry on                                                           |
 | [Challenger](#upgrade-the-challenger)                                                        | No      | Stop its timer and wait until its running work is finished                              | No canister calls it                                                                                                                           |
 | [Treasury](#upgrade-the-treasury-canister)                                                   | No      | Check that the ICP to FUNNAI conversion is off                                          | ICP still arrives in its account while it is stopped; only a notification fails, and nothing uses the list that it fills                       |
 | [Api](#upgrade-the-api-canister)                                                             | No      | Avoid 00:00 UTC, when it computes the daily metric                                      | Only the website reads it                                                                                                                      |
@@ -1513,7 +1513,8 @@ the prompt again. That only takes longer.
 Unless the `llama_cpp_onicai_fork` commit is the same in both releases, the caches of all open
 challenges must be gone first: stop the Challenger timer, wait until `getNumCurrentChallengesAdmin`
 and `getNumOpenSubmissionsForOpenChallengesAdmin` on the GameState both return 0, and then
-[pause the protocol](#which-upgrades-need-a-protocol-pause).
+[pause the protocol](#which-upgrades-need-a-protocol-pause). Move all LLMs in that one pause, the
+Challenger's included: otherwise it makes new caches that the older LLMs cannot check.
 
 We create, update & manage the LLMs from these folders:
 - `PoAIW/llms/Challenger`
@@ -1834,7 +1835,8 @@ scripts/add_llm.sh --network $NETWORK --canister-id <new-canister-id>
 ## Upgrade an existing LLM
 
 No protocol pause and no drain: the script takes the LLM away from its controller first. The
-Challenger has only one LLM, so no new challenges are made while that one is upgraded.
+Challenger has only one LLM, so no new challenges are made while that one is upgraded. The exception is
+going back to a version older than v0.23.0: see the [Description](#description).
 
 - A job that still runs on the LLM is lost when the LLM stops, and a Judge job can take longer than the
   script's 180-second wait. So when the script asks `Skip the delay?`, first look at the controller's log
