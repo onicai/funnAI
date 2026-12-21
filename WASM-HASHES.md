@@ -1,13 +1,13 @@
 # Deployed wasm hashes
 
-Every canister the funnAI SNS controls, the source it is built from, and the hash it runs on
-prd. Anyone can rebuild each wasm from source and check that it matches the deployed module
+The canisters of funnAI on prd, the source each is built from, and the hash it runs on.
+Anyone can rebuild each wasm from source and check that it matches the deployed module
 hash. No special rights are needed.
 
-**Status: all 21 SNS `dapp_canisters` and the 754 ShareAgents reproduce from the commits
-below (verified 2026-10-05).** The 9 LLM canisters were upgraded to llama_cpp_canister
-v0.23.0 on 2026-11-25. Their hash is the one the v0.23.0 release build produced; nobody has
-rebuilt it independently yet.
+**Status: all 21 canisters in the two tables below and the 754 ShareAgents reproduce from the
+commits below (verified 2026-10-05).** The 9 LLM canisters were upgraded to
+llama_cpp_canister v0.23.0 on 2026-11-25. Their hash is the one the v0.23.0 release build
+produced; nobody has rebuilt it independently yet.
 
 ## Verify with your AI agent
 
@@ -63,8 +63,7 @@ All 9 run llama_cpp_canister v0.23.0, built from tag `v0.23.0` (C):
 
 ### ShareAgents (754 mAIner canisters)
 
-They are not individually in the SNS `dapp_canisters`. Their only controller is
-mAInerCreator, which is an SNS canister and installs the wasm they all run:
+Their only controller is mAInerCreator, which installs the wasm they all run:
 `ce262a7b1167a86204d4f80273b05b7b299df852a99e6c3134e1f22dd41199d7`, from PoAIW `c69ed39` (B).
 This is the same wasm as the ShareService controller.
 

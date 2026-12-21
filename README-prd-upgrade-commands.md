@@ -3,10 +3,6 @@
 
 ```bash
 # Maintainer development principals (same for all networks). 
-# Short term this is still needed for limited admin access post-SNS, 
-# when the controller (isController) route belongs only to
-# NNS/SNS root and AdminRBAC is the remaining maintenance path.
-#
 DEV1=chfec-vmrjj-vsmhw-uiolc-dpldl-ujifg-k6aph-pwccq-jfwii-nezv4-2ae
 DEV2=cda4n-7jjpo-s4eus-yjvy7-o6qjc-vrueo-xd2hh-lh5v2-k7fpf-hwu5o-yqe
 
@@ -107,10 +103,6 @@ dfx canister --network $NETWORK snapshot create $SUBNET_0_1_GAMESTATE
 # -> Note the Snapshot ID, for a roll back. See "Roll back the GameState".
 
 # Deploy the pre-built wasm
-# Note: Post-SNS, this step is replaced with SNS governed deployment.
-# The wasm will be uploaded to the SNS and a deploy proposal will be created
-# for the community to vote on. Once the proposal passes, the SNS automatically
-# upgrades the canister.
 dfx canister install --wasm out/game_state_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_1_GAMESTATE
@@ -259,7 +251,7 @@ dfx canister --network $NETWORK snapshot delete $SUBNET_0_1_GAMESTATE <snapshot 
 
 ## Update Admin RBAC for GameState
 
-Grant the maintainer principals `#AdminUpdate` so they keep admin access post-SNS.
+Grant the maintainer principals `#AdminUpdate` so they have admin access without being a controller.
 
 ```bash
 # verify which principals already have admin roles
@@ -299,10 +291,6 @@ dfx canister --network $NETWORK stop $SUBNET_0_1_CHALLENGER
 dfx canister --network $NETWORK snapshot create $SUBNET_0_1_CHALLENGER
 
 # Deploy the pre-built wasm
-# Note: Post-SNS, this step is replaced with SNS governed deployment.
-# The wasm will be uploaded to the SNS and a deploy proposal will be created
-# for the community to vote on. Once the proposal passes, the SNS automatically
-# upgrades the canister.
 dfx canister install --wasm out/challenger_ctrlb_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_1_CHALLENGER
@@ -334,9 +322,8 @@ dfx canister --network $NETWORK call $SUBNET_0_1_CHALLENGER getTimerActionRegula
 
 ## Update Admin RBAC for Challenger
 
-Grant the maintainer principals `#AdminUpdate` so they retain admin access
-post-SNS (after decentralization the `isController` path belongs only to
-NNS/SNS root). One-time per network — the role assignment persists across upgrades.
+Grant the maintainer principals `#AdminUpdate` so they have admin access without
+being a controller. One-time per network — the role assignment persists across upgrades.
 
 ```bash
 # verify which principals already have admin roles
@@ -378,10 +365,6 @@ dfx canister --network $NETWORK stop $SUBNET_0_1_SHARE_SERVICE
 dfx canister --network $NETWORK snapshot create $SUBNET_0_1_SHARE_SERVICE
 
 # Deploy the pre-built wasm
-# Note: Post-SNS, this step is replaced with SNS governed deployment.
-# The wasm will be uploaded to the SNS and a deploy proposal will be created
-# for the community to vote on. Once the proposal passes, the SNS automatically
-# upgrades the canister.
 dfx canister install --wasm out/mainer_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_1_SHARE_SERVICE
@@ -423,7 +406,7 @@ dfx canister --network $NETWORK call $SUBNET_0_1_SHARE_SERVICE getAdminRoles
 echo "$SUBNET_0_2_API"
 dfx canister --network $NETWORK call $SUBNET_0_1_SHARE_SERVICE assignAdminRole '( record { "principal" = "'$SUBNET_0_2_API'"; role = variant { AdminQuery }; note = "Daily metrics pull from Api canister" } )'
 
-# grant #AdminUpdate to the maintainer principals (dev1, dev2) for maintenance (post-SNS)
+# grant #AdminUpdate to the maintainer principals (dev1, dev2) for maintenance
 dfx canister --network $NETWORK call $SUBNET_0_1_SHARE_SERVICE assignAdminRole '( record { "principal" = "'$DEV1'"; role = variant { AdminUpdate }; note = "Maintainer: dev1" } )'
 dfx canister --network $NETWORK call $SUBNET_0_1_SHARE_SERVICE assignAdminRole '( record { "principal" = "'$DEV2'"; role = variant { AdminUpdate }; note = "Maintainer: dev2" } )'
 
@@ -546,10 +529,6 @@ dfx canister --network $NETWORK stop $SUBNET_0_1_JUDGE
 dfx canister --network $NETWORK snapshot create $SUBNET_0_1_JUDGE
 
 # Deploy the pre-built wasm
-# Note: Post-SNS, this step is replaced with SNS governed deployment.
-# The wasm will be uploaded to the SNS and a deploy proposal will be created
-# for the community to vote on. Once the proposal passes, the SNS automatically
-# upgrades the canister.
 dfx canister install --wasm out/judge_ctrlb_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_1_JUDGE
@@ -585,9 +564,8 @@ dfx canister --network $NETWORK call $SUBNET_0_1_JUDGE    get_llm_canisters --ou
 
 ## Update Admin RBAC for Judge
 
-Grant the maintainer principals `#AdminUpdate` so they retain admin access
-post-SNS (after decentralization the `isController` path belongs only to
-NNS/SNS root). One-time per network — the role assignment persists across upgrades.
+Grant the maintainer principals `#AdminUpdate` so they have admin access without
+being a controller. One-time per network — the role assignment persists across upgrades.
 
 ```bash
 # verify which principals already have admin roles
@@ -622,10 +600,6 @@ dfx canister --network $NETWORK stop $SUBNET_0_2_API
 dfx canister --network $NETWORK snapshot create $SUBNET_0_2_API
 
 # Deploy the pre-built wasm
-# Note: Post-SNS, this step is replaced with SNS governed deployment.
-# The wasm will be uploaded to the SNS and a deploy proposal will be created
-# for the community to vote on. Once the proposal passes, the SNS automatically
-# upgrades the canister.
 dfx canister install --wasm out/api_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_2_API
@@ -816,10 +790,6 @@ dfx canister --network $NETWORK stop $SUBNET_0_2_ARCHIVE
 dfx canister --network $NETWORK snapshot create $SUBNET_0_2_ARCHIVE
 
 # Deploy the pre-built wasm
-# Note: Post-SNS, this step is replaced with SNS governed deployment.
-# The wasm will be uploaded to the SNS and a deploy proposal will be created
-# for the community to vote on. Once the proposal passes, the SNS automatically
-# upgrades the canister.
 dfx canister install --wasm out/archive_challenges_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_2_ARCHIVE
@@ -844,8 +814,6 @@ echo $SUBNET_0_1_TREASURY
 rm -rf .mops
 mops install
 
-dfx generate funnai_treasury_canister
-
 # Build wasm with Docker (reproducible build)
 make docker-build-base # Optional. Once built for one PoAIW canister, no rebuild needed for others.
 make docker-build-wasm
@@ -854,10 +822,6 @@ dfx canister --network $NETWORK stop $SUBNET_0_1_TREASURY
 dfx canister --network $NETWORK snapshot create $SUBNET_0_1_TREASURY
 
 # Deploy the pre-built wasm
-# Note: Post-SNS, this step is replaced with SNS governed deployment.
-# The wasm will be uploaded to the SNS and a deploy proposal will be created
-# for the community to vote on. Once the proposal passes, the SNS automatically
-# upgrades the canister.
 dfx canister install --wasm out/funnai_treasury_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_1_TREASURY
@@ -999,9 +963,6 @@ echo $NETWORK
 echo $SUBNET_0_1_MAINER_CREATOR
 
 # from folder: PoAIW/src/mAInerCreator
-# Generate the bindings for the upload scripts and the frontend
-dfx generate mainer_creator_canister
-
 # mops.toml was updated in latest PR
 rm -rf .mops
 mops install
@@ -1014,10 +975,6 @@ dfx canister --network $NETWORK stop $SUBNET_0_1_MAINER_CREATOR
 dfx canister --network $NETWORK snapshot create $SUBNET_0_1_MAINER_CREATOR
 
 # Deploy the pre-built wasm
-# Note: Post-SNS, this step is replaced with SNS governed deployment.
-# The wasm will be uploaded to the SNS and a deploy proposal will be created
-# for the community to vote on. Once the proposal passes, the SNS automatically
-# upgrades the canister.
 dfx canister install --wasm out/mainer_creator_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_1_MAINER_CREATOR
@@ -1089,14 +1046,12 @@ dfx canister --network $NETWORK call mainer_creator_canister getSha256HashesAdmi
 
 ## Update Admin RBAC for mAInerCreator
 
-Grant the maintainer principals `#AdminQuery` so they keep read-only admin access
-post-SNS, when `isController` belongs to SNS root alone.
+> 🚨 **Not possible yet.** The mAInerCreator on PoAIW `main` and on prd has no admin roles.
+> They come with https://github.com/onicai/PoAIW/pull/170, which is not merged.
 
-> 🚨 **Do this BEFORE control of the mAInerCreator passes to SNS root.** `assignAdminRole`
-> is `isController`-gated. Afterwards, granting a role needs the DAO to open a maintenance
-> window first (see the next section) — and you will want the role on the day the pipeline
-> is already broken, not before.
->
+Grant the maintainer principals `#AdminQuery` so they have read-only admin access without
+being a controller. `assignAdminRole` itself can only be called by a controller.
+
 > 🚨 **Roles do NOT survive a `--mode reinstall`.** Re-run this section afterwards and read
 > back `getAdminRoles` to confirm.
 
@@ -1121,54 +1076,32 @@ dfx canister --network $NETWORK call $SUBNET_0_1_MAINER_CREATOR getAdminRoles
 # dfx canister --network $NETWORK call $SUBNET_0_1_MAINER_CREATOR revokeAdminRole '( "'$DEV1'")'
 ```
 
-## Maintenance window: borrowing controllership of the mAInerCreator (post-SNS)
+## Maintenance window: maintainers as controllers of the ShareAgents
 
 Every ShareAgent has the mAInerCreator as its **sole** controller, so the maintainers
 cannot stop, start, snapshot or status one, and `upgrade_mainers.sh` cannot run. The way
-back in is `addMaintainerControllersToMainerAdmin`, which is `isController`-gated — and
-post-SNS the only controller is SNS root.
+back in is `addMaintainerControllersToMainerAdmin` on the mAInerCreator, which can only be
+called by a controller of the mAInerCreator.
 
-SNS root can never call a method itself. So the DAO lends controllership with a
-`DeregisterDappCanisters` proposal. **Despite the name, with SNS root kept in
-`new_controllers` nothing is deregistered**: the canister stays in `dapp_canister_ids`,
-`UpgradeSnsControlledCanister` keeps working, and root keeps the power to evict the devs.
+> 🚨 **Not possible yet.** The mAInerCreator on PoAIW `main` and on prd does not have this
+> method. It comes with https://github.com/onicai/PoAIW/pull/170, which is not merged. Until
+> a build with it runs, the maintainers cannot become controllers of a ShareAgent.
 
-> 🚨 **NEVER omit SNS root from `new_controllers`.** Without it the canister is dropped
-> from the dapp list, and `register_dapp_canisters` requires root to *already* be a
-> controller. NNS root is not a controller post-launch and nothing can force a controller
-> change back — recovery would depend entirely on the dev principals voluntarily re-adding
-> root. Proposal validation does **not** warn about this.
->
-> 🚨 **Close the window with another `DeregisterDappCanisters`, not `RegisterDappCanisters`.**
-> Registering an already-listed canister is a silent no-op that would leave the devs in place.
->
-> 🚨 **One canister per proposal.** `set_dapp_controllers` is not atomic across canisters:
-> successful updates are not rolled back when a later one fails.
-
-```
-# 1. OPEN the window - proposal payload
-DeregisterDappCanisters {
-    canister_ids    = [ <mAInerCreator canister id> ];
-    new_controllers = [ <SNS root>, <DEV1>, <DEV2> ];
-}
-
-# 2. do the maintenance, from folder: funnAI
+```bash
+# from folder: funnAI
+# 1. OPEN the window
 scripts/add_maintainer_controllers.sh --network $NETWORK --creator-hash 0x<mAInerCreator wasm hash> --num 1 --dry-run
 scripts/add_maintainer_controllers.sh --network $NETWORK --creator-hash 0x<mAInerCreator wasm hash>
-#    ... run the upgrade campaign ...
+
+# 2. run the upgrade campaign
+
+# 3. CLOSE the window
 scripts/remove_maintainer_controllers.sh --network $NETWORK --target-hash 0x<mAIner wasm hash> --creator-hash 0x<mAInerCreator wasm hash>
 scripts/audit_mainer_controllers.sh --network $NETWORK --all --check-log-viewers
-
-# 3. CLOSE the window - proposal payload
-DeregisterDappCanisters {
-    canister_ids    = [ <mAInerCreator canister id> ];
-    new_controllers = [ <SNS root> ];
-}
 ```
 
-While the window is open the dev principals are full controllers of the mAInerCreator and,
-once step 2 runs, of all ~754 ShareAgents — they can install arbitrary code. Keep the
-window short.
+While the window is open the maintainers are full controllers of all ~754 ShareAgents — they
+can install arbitrary code. Keep the window short.
 
 ## Post-reinstall configuration (mAInerCreator)
 
@@ -1225,15 +1158,10 @@ mops install
 make docker-build-base
 make docker-build-wasm
 
-dfx generate funnai_backend
 dfx canister --network $NETWORK stop funnai_backend
 dfx canister --network $NETWORK snapshot create funnai_backend
 
 # Deploy the pre-built wasm
-# Note: Post-SNS, this step is replaced with SNS governed deployment.
-# The wasm will be uploaded to the SNS and a deploy proposal will be created
-# for the community to vote on. Once the proposal passes, the SNS automatically
-# upgrades the canister.
 dfx canister install --wasm out/funnai_backend.wasm \
     --argument "( principal \"$(dfx identity get-principal)\" )" \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
@@ -1978,13 +1906,12 @@ If you want to do it all manually, follow these steps:
 
 # Upgrade the mAIners
 
-> 🚨 **Post-SNS, a mAIner upgrade campaign begins by borrowing controllership.** Every
+> 🚨 **A mAIner upgrade campaign begins by making the maintainers controllers.** Every
 > ShareAgent has the mAInerCreator as its sole controller, so `dfx canister stop` and
 > `snapshot create` — and therefore `upgrade_mainers.sh` — fail with a bare authorization
 > error until the maintainers are controllers again. See
-> **"Maintenance window: borrowing controllership of the mAInerCreator (post-SNS)"** above,
-> then `scripts/add_maintainer_controllers.sh`, and tighten back down with
-> `scripts/remove_maintainer_controllers.sh` when the campaign is done.
+> **"Maintenance window: maintainers as controllers of the ShareAgents"** above, also for
+> what is still missing for it.
 
 > **dfx version note (2026-06-29):** the LLMs and ShareAgent mAIners now use **dfx 0.32.0** (pinned via `DFX_VERSION='0.32.0'` in each `PoAIW/llms/<x>/.env`); this is the version for the llama_cpp_canister v0.11.0 LLM upgrade. (They were previously on dfx 0.31.0 as of the 2026-04-16 mAIner upgrade/reinstall.) All other canisters (frontend, backend, and PoAIW protocol canisters) are still on **dfx 0.29.2** (pinned in `PoAIW/src/GameState/docker/docker-compose.yml`). Keep this mismatch in mind when regenerating declarations or reproducing wasm hashes — newer dfx versions emit different JS codegen (e.g. importing from `@icp-sdk/core/agent` instead of `@dfinity/agent`), which can break the frontend build if regenerated wholesale.
 >
