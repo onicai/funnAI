@@ -1025,6 +1025,7 @@ shasum -a 256 $RELEASE_DIR/$NAME.wasm
 # start the Treasury canister back up
 dfx canister --network $NETWORK start  $SUBNET_0_1_TREASURY
 dfx canister --network $NETWORK status $SUBNET_0_1_TREASURY     | grep Status
+# A query in the first seconds after the start can still fail with IC0508 ("is stopped"): wait 10 seconds and repeat it.
 dfx canister --network $NETWORK call --query $SUBNET_0_1_TREASURY health
 
 # Compare the state with before the upgrade. Expect no differences.
