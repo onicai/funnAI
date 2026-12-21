@@ -66,6 +66,92 @@ echo -n "MAINER_SHARE_AGENT_0001        = $MAINER_SHARE_AGENT_0001 - "; dfx cani
 Never turn on the pause flag while work is still running: the GameState then refuses the calls that
 finish it, and that work is lost.
 
+# Deploy from a GitHub release
+
+The protocol canisters, the backend and the prd website are deployed from the files of a GitHub release.
+CI builds these files; build nothing yourself. PoAIW and funnAI each have their own releases and numbering.
+
+The order:
+
+1. Merge the change.
+2. [Make a release](#make-a-release).
+3. Follow the section of the canister. It refers to the shared steps below for the download and the checks.
+4. [Record the deploy](#record-the-deploy).
+
+The commands in this document name no identity. How to pass the deploy identity is in [CLAUDE.md](CLAUDE.md),
+section "Calls to the canisters".
+
+The LLMs, the token ledger and the token index have their own releases; see their sections.
+
+## Make a release
+
+Pushing a `release-N` tag makes CI build the files and publish the release. Tag only a merged commit of the
+main branch, which is `main` in PoAIW and `master` in funnAI: CI refuses another one. Skip this step when the
+release already exists.
+
+```bash
+# From folder: PoAIW for a protocol canister, funnAI for the backend or the website
+
+# get all the current tags, with their commit sha & description
+git fetch --tags origin
+git tag -l --format='%(refname:short) -> %(if)%(*objectname)%(then)%(*objectname:short)%(else)%(objectname:short)%(end) %(contents:subject)'
+
+# add the tag, as in this example
+RELEASE=release-22       # increment
+RELEASE_SHA=a493db1      # the merged commit; get with `git log --oneline -5 origin/main` (funnAI: origin/master)
+RELEASE_MESSAGE="Release 22: Treasury liquidity endpoints"
+git tag -a $RELEASE $RELEASE_SHA -m "$RELEASE_MESSAGE"
+
+# push it to github
+git push origin $RELEASE
+
+# Wait until CI is done, about 10 minutes. Expect: completed  success
+gh run list --branch $RELEASE --limit 1
+```
+
+## Download and check the files
+
+First set `RELEASE_REPO`, `RELEASE`, `RELEASE_DIR`, `NAME` and `CANISTER` as the section of the canister says.
+
+```bash
+# Expect the commit that you want to deploy
+gh release view $RELEASE --repo $RELEASE_REPO --json body --jq .body | head -1
+
+gh release download $RELEASE --repo $RELEASE_REPO --dir $RELEASE_DIR --clobber --pattern "$NAME.*" --pattern SHA256SUMS
+
+# Expect OK for the .wasm, the .did and the .most file. Otherwise STOP.
+(cd $RELEASE_DIR && shasum -a 256 --ignore-missing -c SHA256SUMS)
+```
+
+## Check the compatibility
+
+Check that the new wasm upgrades without a migration and keeps the interface backward compatible.
+
+```bash
+# The deployed stable-types metadata is only readable by a controller.
+mkdir -p $RELEASE_DIR/deployed-$NETWORK
+dfx canister --network $NETWORK metadata $CANISTER motoko:stable-types > $RELEASE_DIR/deployed-$NETWORK/$NAME.most
+dfx canister --network $NETWORK metadata $CANISTER candid:service > $RELEASE_DIR/deployed-$NETWORK/$NAME.did
+"$(dfx cache show)/moc" --stable-compatible $RELEASE_DIR/deployed-$NETWORK/$NAME.most $RELEASE_DIR/$NAME.most && echo "STABLE-COMPATIBLE"
+didc check $RELEASE_DIR/$NAME.did $RELEASE_DIR/deployed-$NETWORK/$NAME.did && echo "CANDID-COMPATIBLE"
+# -> Both must print. Otherwise STOP: the upgrade would need a migration or break callers.
+```
+
+## Compare the module hash
+
+After the install:
+
+```bash
+# Expect the same hash twice; dfx prints it with 0x in front. Otherwise STOP.
+dfx canister --network $NETWORK info $CANISTER | grep "Module hash"
+shasum -a 256 $RELEASE_DIR/$NAME.wasm
+```
+
+## Record the deploy
+
+After a deploy to prd, update the row of the canister in [WASM-HASHES.md](WASM-HASHES.md) through a PR: source
+commit, release, deploy date and module hash.
+
 # stop timers of protocol canisters
 
 In this order:
@@ -126,28 +212,23 @@ echo $NETWORK
 echo $SUBNET_0_1_GAMESTATE
 
 # from folder: PoAIW/src/GameState
+RELEASE_REPO=onicai/PoAIW
+RELEASE=release-22       # the release to deploy
+RELEASE_DIR=/tmp/PoAIW-$RELEASE
+NAME=game_state_canister
+CANISTER=$SUBNET_0_1_GAMESTATE
+```
 
-# mops.toml was updated in latest PR
-rm -rf .mops
-mops install
+Then [download and check the files](#download-and-check-the-files) and
+[check the compatibility](#check-the-compatibility).
 
-# Build wasm with Docker (reproducible build)
-make docker-build-base # Optional. Once built for one PoAIW canister, no rebuild needed for others.
-make docker-build-wasm
-
-# Check that the new wasm upgrades without a migration and keeps the interface backward compatible.
-# The deployed stable-types metadata is only readable by a controller.
+```bash
 STATE_DIR=/tmp/gamestate-upgrade-$NETWORK-$(date +%Y%m%d-%H%M)
 mkdir -p $STATE_DIR/before $STATE_DIR/after
-dfx canister --network $NETWORK metadata $SUBNET_0_1_GAMESTATE motoko:stable-types > $STATE_DIR/deployed.most
-dfx canister --network $NETWORK metadata $SUBNET_0_1_GAMESTATE candid:service > $STATE_DIR/deployed.did
-$(dfx cache show)/moc --stable-compatible $STATE_DIR/deployed.most out/game_state_canister.most && echo "STABLE-COMPATIBLE"
-didc check out/game_state_canister.did $STATE_DIR/deployed.did && echo "CANDID-COMPATIBLE"
-# -> Both must print. Otherwise STOP: the upgrade would need a migration or break callers.
 
 # Save the state before the upgrade: every query method without arguments.
 # The protocol is paused and the timers are stopped, so the state should not change by itself.
-perl -0777 -ne 'while(/^\s*(\w+)\s*:\s*\(\s*\)\s*->\s*(\((?:[^()]++|(?2))*\))\s*(?:composite_)?query\s*;/mg){print "$1\n"}' $STATE_DIR/deployed.did > $STATE_DIR/methods.txt
+perl -0777 -ne 'while(/^\s*(\w+)\s*:\s*\(\s*\)\s*->\s*(\((?:[^()]++|(?2))*\))\s*(?:composite_)?query\s*;/mg){print "$1\n"}' $RELEASE_DIR/deployed-$NETWORK/game_state_canister.did > $STATE_DIR/methods.txt
 for m in $(cat $STATE_DIR/methods.txt); do dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE $m '()' > $STATE_DIR/before/$m.txt 2>&1; done
 ls $STATE_DIR/before | wc -l
 
@@ -155,13 +236,14 @@ dfx canister --network $NETWORK stop $SUBNET_0_1_GAMESTATE
 dfx canister --network $NETWORK snapshot create $SUBNET_0_1_GAMESTATE
 # -> Note the Snapshot ID, for a roll back. See "Roll back the GameState".
 
-# Deploy the pre-built wasm
-dfx canister install --wasm out/game_state_canister.wasm \
+# Install the wasm of the release
+dfx canister install --wasm $RELEASE_DIR/game_state_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_1_GAMESTATE
 
-# Verify wasm hash
-make docker-verify-wasm VERIFY_NETWORK=$NETWORK
+# Compare the module hash: expect the same hash twice
+dfx canister --network $NETWORK info $CANISTER | grep "Module hash"
+shasum -a 256 $RELEASE_DIR/$NAME.wasm
 
 # start the GameState canister back up
 dfx canister --network $NETWORK start  $SUBNET_0_1_GAMESTATE
@@ -334,25 +416,28 @@ echo $NETWORK
 echo $SUBNET_0_1_CHALLENGER
 
 # from folder: PoAIW/src/Challenger
+RELEASE_REPO=onicai/PoAIW
+RELEASE=release-22       # the release to deploy
+RELEASE_DIR=/tmp/PoAIW-$RELEASE
+NAME=challenger_ctrlb_canister
+CANISTER=$SUBNET_0_1_CHALLENGER
+```
 
-# mops.toml was updated in latest PR
-rm -rf .mops
-mops install
+Then [download and check the files](#download-and-check-the-files) and
+[check the compatibility](#check-the-compatibility).
 
-# Build wasm with Docker (reproducible build)
-make docker-build-base # Optional. Once built for one PoAIW canister, no rebuild needed for others.
-make docker-build-wasm
-
+```bash
 dfx canister --network $NETWORK stop $SUBNET_0_1_CHALLENGER
 dfx canister --network $NETWORK snapshot create $SUBNET_0_1_CHALLENGER
 
-# Deploy the pre-built wasm
-dfx canister install --wasm out/challenger_ctrlb_canister.wasm \
+# Install the wasm of the release
+dfx canister install --wasm $RELEASE_DIR/challenger_ctrlb_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_1_CHALLENGER
 
-# Verify wasm hash
-make docker-verify-wasm VERIFY_NETWORK=$NETWORK
+# Compare the module hash: expect the same hash twice
+dfx canister --network $NETWORK info $CANISTER | grep "Module hash"
+shasum -a 256 $RELEASE_DIR/$NAME.wasm
 
 # start the Challenger canister back up
 # Important
@@ -412,25 +497,28 @@ echo $NETWORK
 echo $SUBNET_0_1_SHARE_SERVICE
 
 # from folder: PoAIW/src/mAIner
+RELEASE_REPO=onicai/PoAIW
+RELEASE=release-22       # the release to deploy
+RELEASE_DIR=/tmp/PoAIW-$RELEASE
+NAME=mainer_canister
+CANISTER=$SUBNET_0_1_SHARE_SERVICE
+```
 
-# mops.toml was updated in latest PR
-rm -rf .mops
-mops install
+Then [download and check the files](#download-and-check-the-files) and
+[check the compatibility](#check-the-compatibility).
 
-# Build wasm with Docker (reproducible build)
-make docker-build-base # Optional. Once built for one PoAIW canister, no rebuild needed for others.
-make docker-build-wasm
-
+```bash
 dfx canister --network $NETWORK stop $SUBNET_0_1_SHARE_SERVICE
 dfx canister --network $NETWORK snapshot create $SUBNET_0_1_SHARE_SERVICE
 
-# Deploy the pre-built wasm
-dfx canister install --wasm out/mainer_canister.wasm \
+# Install the wasm of the release
+dfx canister install --wasm $RELEASE_DIR/mainer_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_1_SHARE_SERVICE
 
-# Verify wasm hash
-make docker-verify-wasm VERIFY_NETWORK=$NETWORK
+# Compare the module hash: expect the same hash twice
+dfx canister --network $NETWORK info $CANISTER | grep "Module hash"
+shasum -a 256 $RELEASE_DIR/$NAME.wasm
 
 # start the ShareService canister back up
 echo "SUBNET_0_1_SHARE_SERVICE: $SUBNET_0_1_SHARE_SERVICE"
@@ -502,23 +590,27 @@ echo $NETWORK
 echo $SUBNET_0_1_SHARE_SERVICE
 
 # from folder: PoAIW/src/mAIner
-#
-rm -rf .mops
-mops install
-#
-# Build wasm with Docker (reproducible build)
-make docker-build-base # Optional. Once built for one PoAIW canister, no rebuild needed for others.
-make docker-build-wasm
+RELEASE_REPO=onicai/PoAIW
+RELEASE=release-22       # the release to deploy
+RELEASE_DIR=/tmp/PoAIW-$RELEASE
+NAME=mainer_canister
+CANISTER=$SUBNET_0_1_SHARE_SERVICE
+```
 
+Then [download and check the files](#download-and-check-the-files). A reinstall wipes the state, so the stable
+types need not match.
+
+```bash
 dfx canister --network $NETWORK stop $SUBNET_0_1_SHARE_SERVICE
 dfx canister --network $NETWORK snapshot create $SUBNET_0_1_SHARE_SERVICE
 #
-dfx canister install --wasm out/mainer_canister.wasm \
+dfx canister install --wasm $RELEASE_DIR/mainer_canister.wasm \
     --network $NETWORK --mode reinstall --wasm-memory-persistence keep \
     $SUBNET_0_1_SHARE_SERVICE
 
-# Verify wasm hash
-make docker-verify-wasm VERIFY_NETWORK=$NETWORK
+# Compare the module hash: expect the same hash twice
+dfx canister --network $NETWORK info $CANISTER | grep "Module hash"
+shasum -a 256 $RELEASE_DIR/$NAME.wasm
 
 # start the ShareService canister back up
 echo "SUBNET_0_1_SHARE_SERVICE: $SUBNET_0_1_SHARE_SERVICE"
@@ -578,31 +670,34 @@ echo $NETWORK
 echo $SUBNET_0_1_JUDGE
 
 # from folder: PoAIW/src/Judge
+RELEASE_REPO=onicai/PoAIW
+RELEASE=release-22       # the release to deploy
+RELEASE_DIR=/tmp/PoAIW-$RELEASE
+NAME=judge_ctrlb_canister
+CANISTER=$SUBNET_0_1_JUDGE
+```
 
-# mops.toml was updated in latest PR
-rm -rf .mops
-mops install
+Then [download and check the files](#download-and-check-the-files) and
+[check the compatibility](#check-the-compatibility).
 
-# Build wasm with Docker (reproducible build)
-make docker-build-base # Optional. Once built for one PoAIW canister, no rebuild needed for others.
-make docker-build-wasm
-
+```bash
 dfx canister --network $NETWORK stop $SUBNET_0_1_JUDGE
 dfx canister --network $NETWORK snapshot create $SUBNET_0_1_JUDGE
 
-# Deploy the pre-built wasm
-dfx canister install --wasm out/judge_ctrlb_canister.wasm \
+# Install the wasm of the release
+dfx canister install --wasm $RELEASE_DIR/judge_ctrlb_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_1_JUDGE
 
 # When upgrade fails, do a reinstall
 # -> WHEN REINSTALLING, THE LMMs need to be registered again! See step below
-# dfx canister install --wasm out/judge_ctrlb_canister.wasm \
+# dfx canister install --wasm $RELEASE_DIR/judge_ctrlb_canister.wasm \
 #   --network $NETWORK --mode reinstall --wasm-memory-persistence keep \
 #    $SUBNET_0_1_JUDGE
 
-# Verify wasm hash
-make docker-verify-wasm VERIFY_NETWORK=$NETWORK
+# Compare the module hash: expect the same hash twice
+dfx canister --network $NETWORK info $CANISTER | grep "Module hash"
+shasum -a 256 $RELEASE_DIR/$NAME.wasm
 
 # start the Judge canister back up
 dfx canister --network $NETWORK start  $SUBNET_0_1_JUDGE
@@ -651,25 +746,28 @@ echo $NETWORK
 echo $SUBNET_0_2_API
 
 # from folder: PoAIW/src/Api
+RELEASE_REPO=onicai/PoAIW
+RELEASE=release-22       # the release to deploy
+RELEASE_DIR=/tmp/PoAIW-$RELEASE
+NAME=api_canister
+CANISTER=$SUBNET_0_2_API
+```
 
-# mops.toml was updated in latest PR
-rm -rf .mops
-mops install
+Then [download and check the files](#download-and-check-the-files) and
+[check the compatibility](#check-the-compatibility).
 
-# Build wasm with Docker (reproducible build)
-make docker-build-base # Optional. Once built for one PoAIW canister, no rebuild needed for others.
-make docker-build-wasm
-
+```bash
 dfx canister --network $NETWORK stop $SUBNET_0_2_API
 dfx canister --network $NETWORK snapshot create $SUBNET_0_2_API
 
-# Deploy the pre-built wasm
-dfx canister install --wasm out/api_canister.wasm \
+# Install the wasm of the release
+dfx canister install --wasm $RELEASE_DIR/api_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_2_API
 
-# Verify wasm hash
-make docker-verify-wasm VERIFY_NETWORK=$NETWORK
+# Compare the module hash: expect the same hash twice
+dfx canister --network $NETWORK info $CANISTER | grep "Module hash"
+shasum -a 256 $RELEASE_DIR/$NAME.wasm
 
 # start the API canister back up
 dfx canister --network $NETWORK start  $SUBNET_0_2_API
@@ -841,25 +939,28 @@ echo $NETWORK
 echo $SUBNET_0_2_ARCHIVE
 
 # from folder: PoAIW/src/ArchiveChallenges
+RELEASE_REPO=onicai/PoAIW
+RELEASE=release-22       # the release to deploy
+RELEASE_DIR=/tmp/PoAIW-$RELEASE
+NAME=archive_challenges_canister
+CANISTER=$SUBNET_0_2_ARCHIVE
+```
 
-# mops.toml was updated in latest PR
-rm -rf .mops
-mops install
+Then [download and check the files](#download-and-check-the-files) and
+[check the compatibility](#check-the-compatibility).
 
-# Build wasm with Docker (reproducible build)
-make docker-build-base # Optional. Once built for one PoAIW canister, no rebuild needed for others.
-make docker-build-wasm
-
+```bash
 dfx canister --network $NETWORK stop $SUBNET_0_2_ARCHIVE
 dfx canister --network $NETWORK snapshot create $SUBNET_0_2_ARCHIVE
 
-# Deploy the pre-built wasm
-dfx canister install --wasm out/archive_challenges_canister.wasm \
+# Install the wasm of the release
+dfx canister install --wasm $RELEASE_DIR/archive_challenges_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_2_ARCHIVE
 
-# Verify wasm hash
-make docker-verify-wasm VERIFY_NETWORK=$NETWORK
+# Compare the module hash: expect the same hash twice
+dfx canister --network $NETWORK info $CANISTER | grep "Module hash"
+shasum -a 256 $RELEASE_DIR/$NAME.wasm
 
 # start the Archive canister back up
 dfx canister --network $NETWORK start  $SUBNET_0_2_ARCHIVE
@@ -888,31 +989,74 @@ echo $NETWORK
 echo $SUBNET_0_1_TREASURY
 
 # from folder: PoAIW/src/Treasury
+RELEASE_REPO=onicai/PoAIW
+RELEASE=release-22       # the release to deploy
+RELEASE_DIR=/tmp/PoAIW-$RELEASE
+NAME=funnai_treasury_canister
+CANISTER=$SUBNET_0_1_TREASURY
+```
 
-# mops.toml was updated in latest PR
-rm -rf .mops
-mops install
+Then [download and check the files](#download-and-check-the-files) and
+[check the compatibility](#check-the-compatibility).
 
-# Build wasm with Docker (reproducible build)
-make docker-build-base # Optional. Once built for one PoAIW canister, no rebuild needed for others.
-make docker-build-wasm
+```bash
+# Save the state before the upgrade: every query method without arguments.
+STATE_DIR=/tmp/treasury-upgrade-$NETWORK-$(date +%Y%m%d-%H%M)
+mkdir -p $STATE_DIR/before $STATE_DIR/after
+perl -0777 -ne 'while(/^\s*(\w+)\s*:\s*\(\s*\)\s*->\s*(\((?:[^()]++|(?2))*\))\s*(?:composite_)?query\s*;/mg){print "$1\n"}' $RELEASE_DIR/deployed-$NETWORK/funnai_treasury_canister.did > $STATE_DIR/methods.txt
+for m in $(cat $STATE_DIR/methods.txt); do dfx canister --network $NETWORK call --query $SUBNET_0_1_TREASURY $m '()' > $STATE_DIR/before/$m.txt 2>&1; done
+# Expect no output: every query returned Ok
+grep -LE "Ok =|principal" $STATE_DIR/before/*.txt
 
 dfx canister --network $NETWORK stop $SUBNET_0_1_TREASURY
 dfx canister --network $NETWORK snapshot create $SUBNET_0_1_TREASURY
+# -> Note the Snapshot ID, for a roll back. See "Roll back the Treasury".
 
-# Deploy the pre-built wasm
-dfx canister install --wasm out/funnai_treasury_canister.wasm \
+# Install the wasm of the release
+dfx canister install --wasm $RELEASE_DIR/funnai_treasury_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_1_TREASURY
 
-# Verify wasm hash
-make docker-verify-wasm VERIFY_NETWORK=$NETWORK
+# Compare the module hash: expect the same hash twice
+dfx canister --network $NETWORK info $CANISTER | grep "Module hash"
+shasum -a 256 $RELEASE_DIR/$NAME.wasm
 
 # start the Treasury canister back up
 dfx canister --network $NETWORK start  $SUBNET_0_1_TREASURY
+dfx canister --network $NETWORK status $SUBNET_0_1_TREASURY     | grep Status
+dfx canister --network $NETWORK call --query $SUBNET_0_1_TREASURY health
+
+# Compare the state with before the upgrade. Expect no differences.
+for m in $(cat $STATE_DIR/methods.txt); do dfx canister --network $NETWORK call --query $SUBNET_0_1_TREASURY $m '()' > $STATE_DIR/after/$m.txt 2>&1; done
+diff -r $STATE_DIR/before $STATE_DIR/after && echo "STATE IDENTICAL"
+# -> If anything differs that the release didn't intend: roll back, see "Roll back the Treasury".
+```
+
+The Treasury has no timers to start again.
+
+## Roll back the Treasury
+
+Only when the upgrade went wrong, and before you make any other call that changes the Treasury. The snapshot
+brings back the old wasm and its state. It does not undo token transfers or changes in the pool, and what the
+Treasury recorded after the snapshot is lost.
+
+```bash
+dfx canister --network $NETWORK snapshot list $SUBNET_0_1_TREASURY
+SNAPSHOT_ID=<the Snapshot ID noted before the install>
+dfx canister --network $NETWORK stop $SUBNET_0_1_TREASURY
+dfx canister --network $NETWORK snapshot load $SUBNET_0_1_TREASURY $SNAPSHOT_ID
+dfx canister --network $NETWORK start $SUBNET_0_1_TREASURY
+
+# Expect the module hash from before the upgrade (see WASM-HASHES.md) and the state from before the upgrade
+dfx canister --network $NETWORK status $SUBNET_0_1_TREASURY | grep -E "Status|Module hash"
+for m in $(cat $STATE_DIR/methods.txt); do dfx canister --network $NETWORK call --query $SUBNET_0_1_TREASURY $m '()' > $STATE_DIR/after/$m.txt 2>&1; done
+diff -r $STATE_DIR/before $STATE_DIR/after && echo "STATE IDENTICAL"
 ```
 
 # upgrade the ckSigner canister
+
+> On 2026-12-21 the ckSigner has no code on prd and testing: `dfx canister info` shows `Module hash: None`.
+> While that is so, the compatibility check and `--mode upgrade` fail.
 
 The ckSigner canister requires a Schnorr key name in addition to the network.
 
@@ -936,11 +1080,17 @@ echo "NETWORK=$NETWORK"
 echo "SCHNORR_KEY_NAME=$SCHNORR_KEY_NAME"
 
 # from folder: PoAIW/src/ckSigner
+RELEASE_REPO=onicai/PoAIW
+RELEASE=release-22       # the release to deploy
+RELEASE_DIR=/tmp/PoAIW-$RELEASE
+NAME=ck_signer_canister
+CANISTER=$(dfx canister --network $NETWORK id ck_signer_canister)
+```
 
-# Build wasm with Docker (reproducible build)
-make docker-build-base # Optional. Once built for one PoAIW canister, no rebuild needed for others.
-make docker-build-wasm
+Then [download and check the files](#download-and-check-the-files) and
+[check the compatibility](#check-the-compatibility).
 
+```bash
 dfx canister --network $NETWORK stop ck_signer_canister
 dfx canister --network $NETWORK snapshot create ck_signer_canister
 
@@ -949,7 +1099,7 @@ dfx canister --network $NETWORK snapshot create ck_signer_canister
 dfx canister install ck_signer_canister \
     --mode upgrade \
     --network $NETWORK \
-    --wasm out/ck_signer_canister.wasm \
+    --wasm $RELEASE_DIR/ck_signer_canister.wasm \
     --argument "(\"$SCHNORR_KEY_NAME\")" \
     --wasm-memory-persistence keep
 
@@ -960,11 +1110,12 @@ dfx canister install ck_signer_canister \
 dfx canister install ck_signer_canister \
     --mode reinstall \
     --network $NETWORK \
-    --wasm out/ck_signer_canister.wasm \
+    --wasm $RELEASE_DIR/ck_signer_canister.wasm \
     --argument "(\"$SCHNORR_KEY_NAME\")"
 
-# Verify wasm hash
-make docker-verify-wasm VERIFY_NETWORK=$NETWORK
+# Compare the module hash: expect the same hash twice
+dfx canister --network $NETWORK info $CANISTER | grep "Module hash"
+shasum -a 256 $RELEASE_DIR/$NAME.wasm
 
 # Start the canister back up
 dfx canister --network $NETWORK start ck_signer_canister
@@ -1068,47 +1219,49 @@ echo $NETWORK
 echo $SUBNET_0_1_MAINER_CREATOR
 
 # from folder: PoAIW/src/mAInerCreator
-# mops.toml was updated in latest PR
-rm -rf .mops
-mops install
+RELEASE_REPO=onicai/PoAIW
+RELEASE=release-22       # the release to deploy
+RELEASE_DIR=/tmp/PoAIW-$RELEASE
+NAME=mainer_creator_canister
+CANISTER=$SUBNET_0_1_MAINER_CREATOR
+```
 
-# Build wasm with Docker (reproducible build)
-make docker-build-base # Optional. Once built for one PoAIW canister, no rebuild needed for others.
-make docker-build-wasm
+Then [download and check the files](#download-and-check-the-files) and
+[check the compatibility](#check-the-compatibility).
 
+```bash
 dfx canister --network $NETWORK stop $SUBNET_0_1_MAINER_CREATOR
 dfx canister --network $NETWORK snapshot create $SUBNET_0_1_MAINER_CREATOR
 
-# Deploy the pre-built wasm
-dfx canister install --wasm out/mainer_creator_canister.wasm \
+# Install the wasm of the release
+dfx canister install --wasm $RELEASE_DIR/mainer_creator_canister.wasm \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     $SUBNET_0_1_MAINER_CREATOR
 
-# Verify wasm hash
-make docker-verify-wasm VERIFY_NETWORK=$NETWORK
+# Compare the module hash: expect the same hash twice
+dfx canister --network $NETWORK info $CANISTER | grep "Module hash"
+shasum -a 256 $RELEASE_DIR/$NAME.wasm
 
 # start the mAInerCreator canister back up
 dfx canister --network $NETWORK start  $SUBNET_0_1_MAINER_CREATOR
 dfx canister --network $NETWORK status $SUBNET_0_1_MAINER_CREATOR     | grep Status
 dfx canister --network $NETWORK call   $SUBNET_0_1_MAINER_CREATOR health
 
-# ensure the correct wasm & did files are in this folder 
+# ensure the correct wasm & did files are in this folder
 # -> PoAIW/src/mAInerCreator/files
 #
-# PROMOTE a build to be the ShareAgent wasm.
-# From folder: PoAIW/src/mAIner
+# PROMOTE a release to be the ShareAgent wasm.
+# From folder: PoAIW/src/mAInerCreator
 #
-# `make docker-build-wasm` emits ONE role-neutral artifact, out/mainer_canister.wasm,
-# used for both the ShareService and the ShareAgents. Copying it into
-# mAInerCreator/files is the promotion gate: the moment this build becomes what
-# ShareAgents run. It keeps the role-specific name there because mAInerCreator
-# deliberately holds a pinned, older build than the ShareService.
-#
-# (The old commands here referenced .dfx/$NETWORK/canisters/mainer_ctrlb_canister_0/,
-#  a path the build never produces - the Makefile only builds mainer_service_canister.)
-shasum -a 256 out/mainer_canister.wasm # confirm it is the TARGET_HASH
-cp out/mainer_canister.did  ../mAInerCreator/files/mainer_ctrlb_canister.did
-cp out/mainer_canister.wasm ../mAInerCreator/files/mainer_ctrlb_canister.wasm
+# A release holds ONE role-neutral wasm, mainer_canister.wasm, used for both the
+# ShareService and the ShareAgents. Copying it into files/ is the promotion gate: the
+# moment this build becomes what ShareAgents run. It keeps the role-specific name there
+# because mAInerCreator deliberately holds a pinned, older build than the ShareService.
+gh release download $RELEASE --repo $RELEASE_REPO --dir $RELEASE_DIR --clobber --pattern "mainer_canister.*" --pattern SHA256SUMS
+(cd $RELEASE_DIR && shasum -a 256 --ignore-missing -c SHA256SUMS) # expect OK for each file
+shasum -a 256 $RELEASE_DIR/mainer_canister.wasm # confirm it is the TARGET_HASH
+cp $RELEASE_DIR/mainer_canister.did  files/mainer_ctrlb_canister.did
+cp $RELEASE_DIR/mainer_canister.wasm files/mainer_ctrlb_canister.wasm
 #
 # 🚫 OBSOLETE — funnAI will NEVER deploy new LLM canisters via mAInerCreator.
 # LLM canisters (Challenger / Judge / ShareService) are deployed and upgraded
@@ -1130,7 +1283,7 @@ cp out/mainer_canister.wasm ../mAInerCreator/files/mainer_ctrlb_canister.wasm
 #
 # (if changed) Upload the mainer controller canister wasm
 shasum -a 256 files/mainer_ctrlb_canister.wasm # verify
-python -m scripts.upload_mainer_controller_canister --network $NETWORK --canister mainer_creator_canister --wasm files/mainer_ctrlb_canister.wasm --candid src/declarations/mainer_creator_canister/mainer_creator_canister.did
+python -m scripts.upload_mainer_controller_canister --network $NETWORK --canister mainer_creator_canister --wasm files/mainer_ctrlb_canister.wasm --candid $RELEASE_DIR/mainer_creator_canister.did
 # -> Repeat for all networks, used to test mAInerCreator
 #
 # 🚫 OBSOLETE — do NOT upload an LLM wasm/model to mAInerCreator (see the note
@@ -1149,67 +1302,29 @@ python -m scripts.upload_mainer_controller_canister --network $NETWORK --caniste
 dfx canister --network $NETWORK call mainer_creator_canister getSha256HashesAdmin
 ```
 
-## Update Admin RBAC for mAInerCreator
+## No admin roles
 
-> 🚨 **Not possible yet.** The mAInerCreator on PoAIW `main` and on prd has no admin roles.
-> They come with https://github.com/onicai/PoAIW/pull/170, which is not merged.
+The mAInerCreator has no admin roles: only its controllers can call its admin methods.
+https://github.com/onicai/PoAIW/pull/170, which would have added roles, was closed without merging.
 
-Grant the maintainer principals `#AdminQuery` so they have read-only admin access without
-being a controller. `assignAdminRole` itself can only be called by a controller.
+## Controllers of the ShareAgents
 
-> 🚨 **Roles do NOT survive a `--mode reinstall`.** Re-run this section afterwards and read
-> back `getAdminRoles` to confirm.
+The 754 ShareAgents on prd have the mAInerCreator as their **sole** controller. The maintainers cannot stop,
+start, snapshot or status one, and `upgrade_mainers.sh` cannot run.
 
-`#AdminQuery` is read-only and is all the maintainers need for monitoring:
-`getMasterCanisterIdAdmin`, `getCyclesTransactionsAdmin`, `getMinCyclesBalanceAdmin`,
-`getCyclesToSendToGameStateAdmin`, `getSha256HashesAdmin`, `getDefaultSubnetsAdmin`,
-`isSubnetAvailableAdmin` and `getAdminRoles`. Everything that mutates — including
-`addMaintainerControllersToMainerAdmin` — stays controller-only on purpose.
+> 🚨 **The mAInerCreator has no method to make the maintainers controllers of these ShareAgents again.**
+> https://github.com/onicai/PoAIW/pull/170, which would have added one, was closed without merging, and nothing
+> has replaced it. `scripts/add_maintainer_controllers.sh` needs that
+> method, so it does not work.
 
-```bash
-# verify which principals already have admin roles
-dfx canister --network $NETWORK call $SUBNET_0_1_MAINER_CREATOR getAdminRoles
-
-# grant #AdminQuery to the maintainer principals (dev1, dev2)
-dfx canister --network $NETWORK call $SUBNET_0_1_MAINER_CREATOR assignAdminRole '( record { "principal" = "'$DEV1'"; role = variant { AdminQuery }; note = "Maintainer: dev1" } )'
-dfx canister --network $NETWORK call $SUBNET_0_1_MAINER_CREATOR assignAdminRole '( record { "principal" = "'$DEV2'"; role = variant { AdminQuery }; note = "Maintainer: dev2" } )'
-
-# verify -- BOTH dev principals MUST appear with AdminQuery
-dfx canister --network $NETWORK call $SUBNET_0_1_MAINER_CREATOR getAdminRoles
-
-# if needed, this is how you revoke permissions for a principal
-# dfx canister --network $NETWORK call $SUBNET_0_1_MAINER_CREATOR revokeAdminRole '( "'$DEV1'")'
-```
-
-## Maintenance window: maintainers as controllers of the ShareAgents
-
-The 754 ShareAgents on prd have the mAInerCreator as their **sole** controller, so the
-maintainers cannot stop, start, snapshot or status one, and `upgrade_mainers.sh` cannot run.
-The way back in is `addMaintainerControllersToMainerAdmin` on the mAInerCreator, which can
-only be called by a controller of the mAInerCreator.
-
-> 🚨 **Not possible yet.** The mAInerCreator on PoAIW `main` and on prd does not have this
-> method. It comes with https://github.com/onicai/PoAIW/pull/170, which is not merged. Until
-> a build with it runs, the maintainers cannot become controllers of these ShareAgents again.
->
-> A mAIner that is created before then still starts with the mAInerCreator and both maintainers
-> as controllers. Step 3 with `--mainer <canister-id>` brings it in line.
+A newly created mAIner still starts with the mAInerCreator and both maintainers as controllers. This brings it in
+line with the others:
 
 ```bash
 # from folder: funnAI
-# 1. OPEN the window
-scripts/add_maintainer_controllers.sh --network $NETWORK --creator-hash 0x<mAInerCreator wasm hash> --num 1 --dry-run
-scripts/add_maintainer_controllers.sh --network $NETWORK --creator-hash 0x<mAInerCreator wasm hash>
-
-# 2. run the upgrade campaign
-
-# 3. CLOSE the window
-scripts/remove_maintainer_controllers.sh --network $NETWORK --target-hash 0x<mAIner wasm hash> --creator-hash 0x<mAInerCreator wasm hash>
+scripts/remove_maintainer_controllers.sh --network $NETWORK --mainer <canister-id> --target-hash 0x<mAIner wasm hash> --creator-hash 0x<mAInerCreator wasm hash>
 scripts/audit_mainer_controllers.sh --network $NETWORK --all --check-log-viewers
 ```
-
-While the window is open the maintainers are full controllers of all ~754 ShareAgents — they
-can install arbitrary code. Keep the window short.
 
 ## Post-reinstall configuration (mAInerCreator)
 
@@ -1255,29 +1370,30 @@ Call the `spinUpMainerControllerCanisterForUserAdmin` endpoint as described in P
 echo $NETWORK
 
 # from folder: funnAI/src/funnai_backend
+RELEASE_REPO=onicai/funnAI
+RELEASE=release-1       # the release to deploy
+RELEASE_DIR=/tmp/funnAI-$RELEASE
+NAME=funnai_backend
+CANISTER=funnai_backend
+```
 
-# mops.toml was updated in latest PR
-rm -rf .mops
-mops install
+Then [download and check the files](#download-and-check-the-files) and
+[check the compatibility](#check-the-compatibility).
 
-# Build wasm with Docker (reproducible build)
-# The base image is shared across all canisters of the funnAI repo.
-# Once built, it can be reused. (The PoAIW repo has its own, separate base image.)
-make docker-build-base
-make docker-build-wasm
-
+```bash
 dfx canister --network $NETWORK stop funnai_backend
 dfx canister --network $NETWORK snapshot create funnai_backend
 
-# Deploy the pre-built wasm
-dfx canister install --wasm out/funnai_backend.wasm \
+# Install the wasm of the release
+# The argument is required, but an upgrade keeps the custodians that the backend already has
+dfx canister install --wasm $RELEASE_DIR/funnai_backend.wasm \
     --argument "( principal \"$(dfx identity get-principal)\" )" \
     --network $NETWORK --mode upgrade --wasm-memory-persistence keep \
     funnai_backend
 
-
-# Verify wasm hash
-make docker-verify-wasm VERIFY_NETWORK=$NETWORK
+# Compare the module hash: expect the same hash twice
+dfx canister --network $NETWORK info $CANISTER | grep "Module hash"
+shasum -a 256 $RELEASE_DIR/$NAME.wasm
 
 dfx canister --network $NETWORK start funnai_backend
 ```
@@ -1285,27 +1401,58 @@ dfx canister --network $NETWORK start funnai_backend
 # upgrade the funnai_frontend
 
 The frontend is a dfx **assets** canister. `dfx canister info` prints the stock
-certified-assets wasm, which does **not** include the UI. Build `dist/` in Docker
-and deploy that; verify by hashing live HTTPS bodies.
+certified-assets wasm, which does **not** include the UI. Deploy the `dist/` of the
+release, and verify by hashing live HTTPS bodies.
+
+> A deploy from a release has not been tried yet. Tried on 2026-12-21, with `release-1`: every step below
+> except `dfx deploy` itself, and that `scripts/build-frontend.sh` accepts the `dist/` of the release.
 
 ```bash
-# Verify correct network & canister settings !
+# Expect prd. The dist/ of a release is built for prd only: its files hold the prd canister ids.
 echo $NETWORK
 
-# from folder: funnAI/src/funnai_frontend
-make docker-build-frontend NETWORK=$NETWORK
-# copies Docker dist/ to funnAI/dist/ and stamps dist/.reproducible-build
-# so the following dfx deploy does not rebuild on the host.
-
 # from folder: funnAI
-# Do not run `dfx generate` as part of this deploy. The Docker image uses the
-# committed src/declarations/; newer dfx emits different JS bindings.
+RELEASE=release-1       # the release to deploy
+RELEASE_DIR=/tmp/funnAI-$RELEASE
+
+# Check out the commit of the release: `dfx deploy` uses the dist/ only when it was built from the checked-out commit
+git fetch --tags origin
+git checkout $RELEASE
+
+gh release download $RELEASE --repo onicai/funnAI --dir $RELEASE_DIR --clobber --pattern '*dist*' --pattern SHA256SUMS
+# Expect OK for dist.sha256 and funnai_frontend_dist.tar.xz. Otherwise STOP.
+(cd $RELEASE_DIR && shasum -a 256 --ignore-missing -c SHA256SUMS)
+
+# Put the dist/ of the release in place of the old one
+rm -rf dist
+tar -xJf $RELEASE_DIR/funnai_frontend_dist.tar.xz
+# On some drives macOS adds ._ files, and the deploy would upload them
+find dist -name '._*' -delete
+# Expect OK for every file, and the same number twice
+(cd dist && shasum -a 256 -c $RELEASE_DIR/dist.sha256)
+find dist -type f | wc -l; wc -l < $RELEASE_DIR/dist.sha256
+
+# Expect COMMIT to be the checked-out commit, and NETWORK=prd.
+# Otherwise STOP: `dfx deploy` would build the website on your machine.
+cat dist/.reproducible-build; git rev-parse HEAD
+
+# Do not run `dfx generate` as part of this deploy: newer dfx emits different JS bindings.
 dfx deploy funnai_frontend --network $NETWORK
 
-# from folder: funnAI/src/funnai_frontend
-make docker-verify-frontend VERIFY_NETWORK=$NETWORK
-# Record out/dist.fingerprint + commit in WASM-HASHES.md (group E).
+# Verify: compare the live website with the release. Expect MATCH
+mkdir -p src/funnai_frontend/out
+cp $RELEASE_DIR/dist.sha256 src/funnai_frontend/out/
+VERIFY_NETWORK=$NETWORK bash src/funnai_frontend/scripts/verify-assets.sh
+
+# The fingerprint, for WASM-HASHES.md (group E)
+shasum -a 256 $RELEASE_DIR/dist.sha256
+
+# Go back to the branch you were on
+git checkout -
 ```
+
+For another network than prd, build the website yourself with the network's canister ids: see
+[src/funnai_frontend/README.md](src/funnai_frontend/README.md).
 
 # un-pause protocol
 ```bash
@@ -1409,29 +1556,6 @@ Fail-open: if the balance can't be read, it funds anyway. Tune via
 > active **only on the `#ShareService` role**; `#Own`/`#ShareAgent` mAIners are
 > unaffected. The ShareService admin endpoints are role-gated (`#AdminUpdate`),
 > not controller-gated.
-
-# Add a `release-#` tag to PoAIW git repo
-
-Once deployed and confirmed it is OK, apply a tag:
-
-```bash
-# From folder: PoAIW
-
-# Check out main branch
-
-# get all the current tags, with their commit sha & description
-git fetch --tags
-git tag -l --format='%(refname:short) -> %(if)%(*objectname)%(then)%(*objectname:short)%(else)%(objectname:short)%(end) %(contents:subject)'
-
-# add the tag, as in this example
-RELEASE_TAG=release-4    # increment
-RELEASE_SHA=dd7792e      # get with `git log --oneline -5`
-RELEASE_MESSAGE="Release 4: Admin RBAC for GameState, Api & mAIners"
-git tag -a $RELEASE_TAG $RELEASE_SHA -m "$RELEASE_MESSAGE"
-
-# push it to github
-git push origin $RELEASE_TAG
-```
 
 # Cleanup the snapshots
 
@@ -2017,28 +2141,23 @@ If you want to do it all manually, follow these steps:
 
 # Upgrade the mAIners
 
-> 🚨 **A mAIner upgrade campaign begins by making the maintainers controllers.** The
-> ShareAgents on prd have the mAInerCreator as their sole controller, so `dfx canister stop` and
-> `snapshot create` — and therefore `upgrade_mainers.sh` — fail with a bare authorization
-> error until the maintainers are controllers again. See
-> **"Maintenance window: maintainers as controllers of the ShareAgents"** above, also for
-> what is still missing for it.
+> 🚨 **`upgrade_mainers.sh` cannot upgrade the ShareAgents on prd.** They have the mAInerCreator as
+> their sole controller, so `dfx canister stop` and `snapshot create` fail with a bare
+> authorization error. Nothing makes the maintainers controllers again at the moment: see
+> [Controllers of the ShareAgents](#controllers-of-the-shareagents). Decide first how the
+> fleet is to be upgraded.
 
 > **dfx version note (2026-06-29):** the LLMs and ShareAgent mAIners now use **dfx 0.32.0** (pinned via `DFX_VERSION='0.32.0'` in each `PoAIW/llms/<x>/.env`); this is the version for the llama_cpp_canister v0.11.0 LLM upgrade. (They were previously on dfx 0.31.0 as of the 2026-04-16 mAIner upgrade/reinstall.) All other canisters (frontend, backend, and PoAIW protocol canisters) are still on **dfx 0.29.2** (pinned in `PoAIW/src/GameState/docker/docker-compose.yml`). Keep this mismatch in mind when regenerating declarations or reproducing wasm hashes — newer dfx versions emit different JS codegen (e.g. importing from `@icp-sdk/core/agent` instead of `@dfinity/agent`), which can break the frontend build if regenerated wholesale.
->
-> **EOP migration block in `PoAIW/src/mAIner/src/Main.mo` — on-chain-daily-metric PR.**
-> ShareAgents and ShareService share the same source file, so the migration block applies to both, but their **deployed starting points differ**:
-> - ShareService was last deployed pre-#143 → needs the full migration when it was upgraded for this PR (already done).
-> - ShareAgents were already reinstalled post-#143 on 2026-04-16 → their deployed memory does **not** contain `officialCycleTopUpsStorage` or `generatedResponses`, and already contains the four `let` constants added in #143.
->
-> Before rebuilding the wasm for the ShareAgent rollout of this PR:
-> 1. **Remove the `in var officialCycleTopUpsStorage` and `in var generatedResponses` fields from the migration input** — they're not in ShareAgents' memory and declaring them would make EOP fail to construct the input record.
-> 2. **Leave the `shareServiceCanisterActor` actor-type transform in place** — ShareAgents still have the old 1-arg `addChallengeToShareServiceQueue` signature stored, and the upgrade flips it to the 2-arg version.
-> 3. **Leave the new-field outputs** (`shareAgentActivityStorageStable` plus, for safety, the four `let` constants) in place. The four `let` constants are already in ShareAgents' memory; producing them in the migration output rewrites them with the same value, which is a no-op.
->
-> Once **both** the ShareService and every ShareAgent on every network is on a post-this-PR build, delete the entire migration block from `Main.mo`. It's idempotent — leaving it in works but it's dead weight on subsequent upgrades.
 
 ## IMPORTANT: Also upload wasm to mAInerCreator
+
+The mAIners get `mainer_canister.wasm` of a PoAIW release, the same file as the ShareService controller. Copy it
+to `PoAIW/src/mAInerCreator/files` and upload it to the mAInerCreator with the steps after "PROMOTE a release" in
+[Upgrade the mAInerCreator](#upgrade).
+
+Check the compatibility before that. Only a controller can read the stable types of a mAIner, so use the
+ShareService controller in its place. That is valid only while both run the same module hash, so do it before you
+upgrade the ShareService: take the variables and the check from [its section](#upgrade-the-shareservice).
 
 ## How the upgrade installs the wasm (NOT `dfx deploy`)
 
@@ -2051,7 +2170,7 @@ GameState.upgradeMainerControllerAdmin({ canisterAddress })
      -> install_chunked_code of the wasm STORED ON mAInerCreator
 ```
 
-What lands is therefore the reproducible Docker artifact uploaded in
+What lands is therefore the wasm of the release, uploaded in
 "IMPORTANT: Also upload wasm to mAInerCreator" above. **`dfx deploy` compiles
 `src/Main.mo` with the local `moc`**, which produces a different hash that can
 never match `--target-hash`. That is why the dfx path was removed for upgrades and
