@@ -360,6 +360,84 @@ dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE quoteCycles '(10_000_
 dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE togglePauseCyclesTopupAdmin
 ```
 
+## Automatic top-ups from the GameState
+
+A GameState timer checks the balance of every target canister at a fixed interval (6 hours on prd) and
+sends `topupCycles` from its own balance to each one below `thresholdCycles`. It skips a top-up that
+would take the GameState below its `PROTOCOL_CYCLES_BALANCE_BUFFER` (400 T) and logs it as an error.
+The GameState reads a balance with `canister_status`, so it must be a status viewer (or a controller)
+of each target. Status viewers survive upgrades and reinstalls of the target.
+
+Check after every GameState upgrade. The schedule and targets survive the upgrade, and the timer starts
+again by itself when the schedule is enabled.
+
+```bash
+# Expect enabled = true, the targets below, and lastRunAt within the last interval.
+# The log holds the last 200 top-ups and errors, newest first.
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getAutoTopupAdmin
+```
+
+Set up the automatic top-ups (one time, after the release that introduces them). The steps change
+canister settings and send cycles, so they need the approval that `CLAUDE.md` describes.
+
+```bash
+# The targets: canister, threshold and top-up in T cycles.
+# The Judge, Challenger and mAInerCreator send cycles back to the GameState above 40 T: keep their threshold plus
+# top-up below that.
+AUTO_TOPUP_TARGETS=(
+  "SUBNET_0_2_API 10 10"
+  "SUBNET_0_1_INDEX 10 10"
+  "SUBNET_0_2_ARCHIVE 10 10"
+  "SUBNET_0_1_JUDGE 10 10"
+  "SUBNET_0_1_CHALLENGER 10 10"
+  "SUBNET_0_1_SHARE_SERVICE 10 10"
+  "SUBNET_0_1_MAINER_CREATOR 10 10"
+  "SUBNET_0_1_BACKEND 10 5"
+  "SUBNET_0_1_FRONTEND 10 5"
+  "SUBNET_0_1_TOKEN 50 20"
+  "SUBNET_0_1_TREASURY 50 20"
+  "SUBNET_1_1_CHALLENGER_LLM_0 10 10"
+  "SUBNET_1_1_JUDGE_LLM_0 10 10"
+  "SUBNET_1_2_JUDGE_LLM_1 10 10"
+  "SUBNET_1_3_JUDGE_LLM_2 10 10"
+  "SUBNET_1_4_JUDGE_LLM_3 10 10"
+  "SUBNET_2_1_SHARE_SERVICE_LLM_0 10 10"
+  "SUBNET_2_2_SHARE_SERVICE_LLM_1 10 10"
+  "SUBNET_2_3_SHARE_SERVICE_LLM_2 10 10"
+  "SUBNET_2_4_SHARE_SERVICE_LLM_3 10 10"
+)
+
+# 1. Make the GameState a status viewer of each target. Needs icp-cli: dfx has no status viewers.
+#    Expect the GameState under "status viewer:" in each status.
+#    Undo: icp canister settings update <id> --remove-status-viewer $SUBNET_0_1_GAMESTATE -n ic
+for t in "${AUTO_TOPUP_TARGETS[@]}"; do
+  read -r var threshold topup <<< "$t"
+  icp canister settings update ${(P)var} --add-status-viewer $SUBNET_0_1_GAMESTATE -n ic
+  icp canister status ${(P)var} -n ic | grep -A3 "Status visibility"
+done
+
+# 2. Register the targets. Undo: removeAutoTopupTargetAdmin '(principal "<id>")'
+for t in "${AUTO_TOPUP_TARGETS[@]}"; do
+  read -r var threshold topup <<< "$t"
+  dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setAutoTopupTargetAdmin "(record { canisterId = principal \"${(P)var}\"; name = \"$var\"; thresholdCycles = ${threshold}_000_000_000_000 : nat; topupCycles = ${topup}_000_000_000_000 : nat })"
+done
+
+# 3. Run once by hand. Expect a record per target with balanceCycles = opt ... and error = null,
+#    and sentCycles > 0 only for the targets below their threshold.
+#    "Reading the balance failed" means that step 1 did not take for that target: STOP and check it.
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE runAutoTopupAdmin
+
+# 4. Start the timer. Undo: the same call with enabled = false
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setAutoTopupScheduleAdmin '(record { enabled = true; intervalSeconds = 21_600 : nat })'
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getAutoTopupAdmin
+```
+
+The loops use zsh's `${(P)var}` to read the canister id from the variable that `var` names.
+
+To add a canister later, for example a new LLM, run steps 1 and 2 for that canister alone. To change a
+threshold or a top-up, call `setAutoTopupTargetAdmin` again with the new values: it replaces the entry.
+A top-up is at most 50 T.
+
 ## Roll back the GameState
 
 Only when the upgrade went wrong. Loads the snapshot taken just before the install: the old wasm and
