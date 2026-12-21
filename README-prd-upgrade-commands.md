@@ -33,6 +33,39 @@ echo -n "MAINER_SHARE_AGENT_0000        = $MAINER_SHARE_AGENT_0000 - "; dfx cani
 echo -n "MAINER_SHARE_AGENT_0001        = $MAINER_SHARE_AGENT_0001 - "; dfx canister --network $NETWORK status $MAINER_SHARE_AGENT_0001 | grep -E "(Status|Balance)" | tr '\n' ' ' | sed 's/  */ /g'; echo
 ```
 
+# Which upgrades need a protocol pause
+
+| Canister                                                                                     | Pause?  | Before the upgrade                                                                      | Why                                                                                                                                            |
+| -------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| [GameState](#upgrade-the-gamestate)                                                          | **Yes** | Pause the protocol                                                                      | Every other protocol canister depends on it, and the website checks the pause before it takes a payment                                        |
+| [ShareService controller](#upgrade-the-shareservice)                                         | **Yes** | Pause the protocol; check that the sale of new mAIners is closed                        | To be on the safe side: during a pause, mAIners get no challenges, so they send no requests and pay no cycles for them                         |
+| [Judge](#upgrade-the-judge)                                                                  | **Yes** | Pause the protocol                                                                      | To be on the safe side: an answer that is being scored when the Judge stops is lost for good                                                   |
+| [Token Ledger (FUNNAI)](https://github.com/onicai/PoAIW/blob/main/src/TokenLedger/README.md) | **Yes** | Pause the protocol                                                                      | A reward that fails to mint is lost for good; the pause also keeps the website from taking FUNNAI for a top-up that the GameState cannot check |
+| [mAInerCreator](#upgrade-the-mainercreator)                                                  | No      | Close the sale of new mAIners and the marketplace. Not possible yet: needs todo item 27 | A marketplace purchase during the stop takes the ICP without delivering the mAIner                                                             |
+| [LLMs](#upgrade-an-existing-llm)                                                             | No      | One LLM at a time, with the script; prove the first one before the others               | The script takes the LLM away from its controller first, and the other LLMs carry on                                                           |
+| [Challenger](#upgrade-the-challenger)                                                        | No      | Stop its timer and wait until its running work is finished                              | No canister calls it                                                                                                                           |
+| [Treasury](#upgrade-the-treasury-canister)                                                   | No      | Check that the ICP to FUNNAI conversion is off                                          | ICP still arrives in its account while it is stopped; only a notification fails, and nothing uses the list that it fills                       |
+| [Api](#upgrade-the-api-canister)                                                             | No      | Avoid 00:00 UTC, when it computes the daily metric                                      | Only the website reads it                                                                                                                      |
+| [mAIners](#upgrade-the-mainers)                                                              | No      | Nothing                                                                                 | Each mAIner is offline only briefly and loses one answer at most                                                                               |
+| [ArchiveChallenges](#upgrade-the-archivechallenges-canister)                                 | No      | Nothing                                                                                 | The GameState keeps the data and tries again                                                                                                   |
+| [ckSigner](#upgrade-the-cksigner-canister)                                                   | No      | Nothing                                                                                 | Nothing in funnAI calls it; outside users may have to retry                                                                                    |
+| [Backend](#upgrade-the-funnai_backend)                                                       | No      | Nothing                                                                                 | It holds only login logs, chat settings and top-up records                                                                                     |
+| [Frontend](#upgrade-the-funnai_frontend)                                                     | No      | Nothing                                                                                 | No canister depends on it                                                                                                                      |
+| [Token Index](https://github.com/onicai/PoAIW/blob/main/src/TokenIndex/README.md)            | No      | Nothing                                                                                 | Only the token history and the burn count wait                                                                                                 |
+
+**Pause the protocol** means this whole procedure:
+
+1. [Stop the timers](#stop-timers-of-protocol-canisters) of the Challenger, the ShareService and the
+   Judge, and wait until their running work is finished.
+2. [Turn on the pause flag](#pause-protocol) in the GameState.
+3. Upgrade. Several canisters that need a pause can share one pause.
+4. [Turn off the pause flag](#un-pause-protocol).
+5. [Start the timers](#start-timers-of-protocol-canisters) again, and the
+   [send-cycles timers](#cycle-capping-start-the-send-cycles-drain-timers) of the upgraded controllers.
+
+Never turn on the pause flag while work is still running: the GameState then refuses the calls that
+finish it, and that work is lost.
+
 # stop timers of protocol canisters
 
 In this order:
@@ -43,12 +76,29 @@ echo $NETWORK
 echo $SUBNET_0_1_CHALLENGER
 echo $SUBNET_0_1_SHARE_SERVICE
 echo $SUBNET_0_1_JUDGE
+
+# 1. Challenger
 dfx canister --network $NETWORK call $SUBNET_0_1_CHALLENGER    stopTimerExecutionAdmin
-# wait a couple of minutes..
+# Wait until it no longer generates a challenge: expect flag = false
+dfx canister --network $NETWORK call $SUBNET_0_1_CHALLENGER    getIsGeneratingChallengeFlag
+
+# 2. ShareService
+# Wait until its queue is empty: expect Ok = vec {}. Only its timer empties the queue, so stop the timer after that.
+dfx canister --network $NETWORK call $SUBNET_0_1_SHARE_SERVICE getChallengeQueueAdmin
 dfx canister --network $NETWORK call $SUBNET_0_1_SHARE_SERVICE stopTimerExecutionAdmin
-# wait a couple of minutes..
+# Wait until every "calling respondToChallengeDoIt_" is followed by a "returned from addChallengeResponseToShareAgent"
+# or an error. A job usually takes less than 2 minutes. Then wait 1 more minute, for the mAIner to submit the answer.
+dfx canister --network $NETWORK logs $SUBNET_0_1_SHARE_SERVICE | grep -E "calling respondToChallengeDoIt_|returned from addChallengeResponseToShareAgent|threw|processRespondingToChallenge error" | cut -c1-200 | tail
+
+# 3. Judge
+# Answers that are not scored yet wait safely in the GameState.
 dfx canister --network $NETWORK call $SUBNET_0_1_JUDGE         stopTimerExecutionAdmin
-# Wait until ShareService has nothing left in it's queue.
+# Wait until it no longer takes answers from the GameState: expect "isProcessingSubmissions: false"
+dfx canister --network $NETWORK call $SUBNET_0_1_JUDGE         getIsProcessingSubmissionsAdmin
+# Then wait until every "calling judgeChallengeResponseDoIt_" is followed by a "returned from addScoredResponse"
+# or an error. A job usually takes 1 to 2 minutes, and can take 4.
+dfx canister --network $NETWORK logs $SUBNET_0_1_JUDGE | grep -E "calling judgeChallengeResponseDoIt_|returned from addScoredResponse|processSubmission error" | cut -c1-200 | tail
+
 # -> pause is next step
 ```
 
@@ -66,6 +116,8 @@ dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE togglePauseProtocolFl
 ```
 
 # upgrade the GameState
+
+> **Before the upgrade:** [pause the protocol](#which-upgrades-need-a-protocol-pause).
 
 ```bash
 # Verify correct network & canister settings !
@@ -265,6 +317,9 @@ dfx canister --network $NETWORK call game_state_canister assignAdminRole '( reco
 
 # upgrade the Challenger
 
+> **Before the upgrade:** no protocol pause. Stop its timer and wait until its running work is
+> finished: step 1 of [stop timers of protocol canisters](#stop-timers-of-protocol-canisters).
+
 > **After upgrade, re-arm both transient timers** (both are cleared by every
 > upgrade): `startTimerExecutionAdmin` (recurring action) and
 > `startSendCyclesTimerAdmin` (send-cycles drain). In a full-protocol upgrade
@@ -338,6 +393,10 @@ dfx canister --network $NETWORK call $SUBNET_0_1_CHALLENGER getAdminRoles
 ```
 
 # upgrade the ShareService
+
+> **Before the upgrade:** [pause the protocol](#which-upgrades-need-a-protocol-pause), and check that the
+> [sale of new mAIners is closed](#close-the-sale-of-new-mainers-and-the-marketplace), because creating a
+> mAIner also calls the ShareService.
 
 > **After upgrade, re-arm both transient timers** (both are cleared by every
 > upgrade): `startTimerExecutionAdmin` (recurring action) and
@@ -503,6 +562,8 @@ dfx canister --network $NETWORK call $MAINER getMaintenanceFlag
 
 # upgrade the Judge
 
+> **Before the upgrade:** [pause the protocol](#which-upgrades-need-a-protocol-pause).
+
 > **After upgrade, re-arm both transient timers** (both are cleared by every
 > upgrade): `startTimerExecutionAdmin` (recurring action) and
 > `startSendCyclesTimerAdmin` (send-cycles drain). In a full-protocol upgrade
@@ -580,6 +641,8 @@ dfx canister --network $NETWORK call $SUBNET_0_1_JUDGE getAdminRoles
 ```
 
 # upgrade the API canister
+
+> **Before the upgrade:** no protocol pause. Avoid 00:00 UTC, when it computes the daily metric.
 
 ```bash
 # Verify correct network & canister settings !
@@ -803,6 +866,21 @@ dfx canister --network $NETWORK start  $SUBNET_0_2_ARCHIVE
 
 # upgrade the Treasury canister
 
+> **Before the upgrade:** no protocol pause. The conversion of ICP to FUNNAI must be off: a stop halfway
+> could swap ICP to FUNNAI without burning the FUNNAI. The upgrade keeps the setting.
+
+```bash
+# Expect flag = false. Then there is nothing to do.
+dfx canister --network $NETWORK call $SUBNET_0_1_TREASURY getConvertIcpToFunnaiFlag
+
+# ONLY when it is true: turn it off. This is a toggle. When the conversion is off, it turns it ON.
+dfx canister --network $NETWORK call $SUBNET_0_1_TREASURY toggleConvertIcpToFunnaiFlagAdmin
+# Verify: expect flag = false. Then wait until a conversion that already started is finished.
+dfx canister --network $NETWORK call $SUBNET_0_1_TREASURY getConvertIcpToFunnaiFlag
+```
+
+If you turned it off, turn it on again after the upgrade only if the conversion should run.
+
 ```bash
 # Verify correct network & canister settings !
 echo $NETWORK
@@ -956,6 +1034,32 @@ dfx canister --network $NETWORK call ck_signer_canister sign \
 ```
 
 # upgrade the mAInerCreator
+
+> 🚨 **Do not upgrade the mAInerCreator before the GameState on that network has a marketplace switch**
+> (todo item 27). Until then the marketplace cannot be closed.
+
+## Close the sale of new mAIners and the marketplace
+
+No protocol pause. The GameState calls the mAInerCreator when a new mAIner is created and when a player
+buys another player's mAIner on the marketplace. If the mAInerCreator is stopped during a marketplace
+purchase, the GameState keeps the buyer's ICP, and the mAIner is not delivered. So close both first, and
+check that no mAIner upgrade is running.
+
+```bash
+# 1. Sale of new mAIners. Expect 0: it is closed, and there is nothing to do.
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getAvailableMainers
+
+# ONLY when it is not 0: note the limit, lower it until getAvailableMainers returns 0,
+# and wait until creations that already started are finished.
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getLimitForCreatingMainerAdmin '(record { mainerType = variant { ShareAgent } })'
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setLimitForCreatingMainerAdmin '(record { mainerType = variant { ShareAgent }; newLimit = <new limit> : nat })'
+
+# 2. Marketplace: turn it off with the switch of todo item 27.
+```
+
+After the upgrade, turn the marketplace on. Raise the limit again only if new mAIners should be sold.
+
+## Upgrade
 
 ```bash
 # Verify correct network & canister settings !
@@ -1355,7 +1459,7 @@ dfx canister --network $NETWORK snapshot delete  ck_signer_canister <snapshot-id
 Use the snapshots to roll back everything
 
 ```bash
-# pause > stop timers > stop canisters , as described above
+# stop timers > pause > stop canisters , as described above
 
 # list & load the snapshots
 dfx canister --network $NETWORK snapshot list $SUBNET_0_1_GAMESTATE
@@ -1376,7 +1480,7 @@ dfx canister --network $NETWORK snapshot load ck_signer_canister <snapshot-id>
 dfx canister --network $NETWORK start ck_signer_canister
 dfx canister --network $NETWORK call ck_signer_canister health
 
-# start canisters > start timers > unpause, as described above
+# start canisters > unpause > start timers, as described above
 ```
 
 --------------------------------------------------------
@@ -1400,36 +1504,9 @@ pause, no challenge drain. `scripts/upgrade_llms.sh` takes ONE LLM offline at a
 time (removes it from its controller, snapshots, installs, reloads the model,
 re-registers) while the protocol keeps running on the other LLMs.
 
-🚨 **This is only safe when the prompt-cache file format is UNCHANGED between the
-old and new llama_cpp_canister version.** The Challenger pre-generates the mAIner
-and Judge prompt caches with the CURRENT wasm and uploads them to GameState;
-ShareService and Judge LLMs download and load those caches for as long as a
-challenge is open. If the new wasm cannot load an old-format cache, a live upgrade
-would feed new-wasm LLMs old-wasm caches.
-
-Decide per upgrade:
-
-- **Cache format unchanged → live rolling upgrade (default; no pause, no drain).**
-  Verify the `llama_cpp_onicai_fork` commit is IDENTICAL across the two release
-  tags — it owns the KV-cache / session-file serialization — and that no
-  prompt-cache serialization code changed. The fork commit is printed in each
-  GitHub release body at onicai/llama_cpp_canister. Example: v0.16.6 → v0.16.8
-  shared fork commit `6bd7743…`, so it was a live rolling upgrade (confirmed by a
-  cross-version cache load on testing).
-
-- **Cache format CHANGED → drain-then-pause ceremony (required).** In order:
-  1. Stop ONLY the Challenger timer (`stopTimerExecutionAdmin`) — no new
-     challenges/caches are generated.
-  2. Let the protocol run until `getNumCurrentChallengesAdmin` = 0 AND
-     `getNumOpenSubmissionsForOpenChallengesAdmin` = 0 — each challenge closing
-     deletes its old-wasm caches from GameState (`closeChallenge`).
-  3. Confirm the ShareService queue is empty (`getChallengeQueueAdmin`); the Judge
-     holds no local queue.
-  4. Stop the ShareService and Judge timers.
-  5. Pause the protocol (`togglePauseProtocolFlagAdmin`; verify with `getPauseProtocolFlag`).
-  6. Upgrade all LLMs (`scripts/upgrade_llms.sh`).
-  7. Unpause; restart timers in order Judge → ShareService → Challenger.
-  The v0.11.0 → v0.16.6 round was such a cache-changing upgrade.
+This also holds when the prompt-cache format changes between two versions. Since
+llama_cpp_canister v0.23.0, an LLM discards a prompt cache that it cannot trust, and reads
+the prompt again. That only takes longer.
 
 We create, update & manage the LLMs from these folders:
 - `PoAIW/llms/Challenger`
@@ -1749,14 +1826,35 @@ scripts/add_llm.sh --network $NETWORK --canister-id <new-canister-id>
 
 ## Upgrade an existing LLM
 
-First decide live-rolling vs drain-then-pause — see the "Description" section above
-(it hinges on whether the prompt-cache format changed between the two
-llama_cpp_canister versions). Default is live rolling: no pause, no drain.
+No protocol pause and no drain: the script takes the LLM away from its controller first. The
+Challenger has only one LLM, so no new challenges are made while that one is upgraded.
+
+- Do not skip the 180-second wait that the script offers to skip. A job that still runs on the LLM is
+  lost when the LLM stops.
+- **Judge and ShareService: replace only one LLM first**, with `--canister-id`. Do the others only after
+  that LLM has correctly taken part in the protocol: it generated (ShareService) or scored (Judge) a real
+  answer. The script's own test generates only one token. When there is no work, wait for it.
+- Monitor the logs of the LLM and of its controller, during and after each upgrade. The LLM's log shows
+  traps and errors, but the script turns most of its other logging off (`log_pause`). The controller's
+  log shows which LLM got a job, and whether the job finished.
 
 ```bash
     # Takes the LLM offline, upgrades it, tests it, and puts it back online
     # Script will pause to ask for confirmation a couple of times
     scripts/upgrade_llms.sh --network $NETWORK [--canister-id <canister-id>]
+
+    # Monitor the LLM
+    LLM=<canister-id>
+    dfx canister --network $NETWORK logs $LLM --follow
+
+    # ShareService: expect "llmCanister = <the LLM>", then "returned from addChallengeResponseToShareAgent"
+    dfx canister --network $NETWORK logs $SUBNET_0_1_SHARE_SERVICE | grep -E "llmCanister = |returned from addChallengeResponseToShareAgent|threw|processRespondingToChallenge error" | cut -c1-200 | tail
+
+    # Judge: expect "llmCanister = <the LLM>", then "returned from addScoredResponse"
+    dfx canister --network $NETWORK logs $SUBNET_0_1_JUDGE | grep -E "llmCanister = |returned from addScoredResponse|processSubmission error" | cut -c1-200 | tail
+
+    # If a Judge LLM is broken, take it away from the Judge at once: every answer it gets is lost
+    dfx canister --network $NETWORK call $SUBNET_0_1_JUDGE remove_llm_canister "(record {canister_id = \"$LLM\"})"
 ```
 
 # Cleaning LLMs (prompt cache files)
