@@ -7,7 +7,8 @@ hash. No special rights are needed.
 **Status: all 21 canisters in the two tables below and the 754 ShareAgents reproduce from the
 commits below (verified 2026-10-05).** The 9 LLM canisters were upgraded to
 llama_cpp_canister v0.23.0 on 2026-11-25. Their hash is the one the v0.23.0 release build
-produced; nobody has rebuilt it independently yet.
+produced; nobody has rebuilt it independently yet. The Treasury was upgraded to PoAIW
+`release-22` on 2026-12-21, with the wasm that CI built for the release.
 
 ## Verify with your AI agent
 
@@ -45,7 +46,7 @@ Every deploy updates these tables: `release` is the release that holds the deplo
 | Challenger              | `rtoqq-yyaaa-aaaaa-qanba-cai` | PoAIW `c69ed39` (A)       | release-20                   | unknown    | 47f386b76144ef1a0fccd20608c099de7c83480a9a7e87a8ae1fa64b10f97db1 |
 | Judge                   | `qmgdh-3aaaa-aaaaa-qanfq-cai` | PoAIW `c69ed39` (A)       | release-20                   | unknown    | 24ade07da97f8e6026c15b150f81e6486360025fc846cf2eefa74bb195f7edd6 |
 | mAInerCreator           | `r2n3m-oqaaa-aaaaa-qanaq-cai` | PoAIW `c69ed39` (A)       | release-20                   | 2026-08-25 | 6441d67f73af48d06e06106db1ce6f23eaf7d7c7782f352accead7a9a622d52d |
-| Treasury                | `qbhxa-ziaaa-aaaaa-qbqza-cai` | PoAIW `c69ed39` (A)       | release-20                   | unknown    | df75427673a8a49c4cd03befdaf0c9b189e5e31e3e9f3481097ea8f5eaa006e7 |
+| Treasury                | `qbhxa-ziaaa-aaaaa-qbqza-cai` | PoAIW `a493db1` (A)       | release-22                   | 2026-12-21 | 624d0b3c6bb289c35ba7a1b328415136eb2972afd48ca3207b2e7df7344b8c99 |
 | Archive                 | `yiobo-hyaaa-aaaaf-qdjnq-cai` | PoAIW `c69ed39` (A)       | release-20                   | unknown    | 1220f961d72159c8ddbee7eb6f89ac71a1a054781e4db7ca90add749c37061b7 |
 | API                     | `bgm6p-5aaaa-aaaaf-qbzda-cai` | PoAIW `c69ed39` (A)       | release-20                   | unknown    | 13ef2f45052b5b914cb867a02b281440307ab6ce861ef489d34ab71a1ede5513 |
 | ShareService controller | `rilmv-caaaa-aaaaa-qandq-cai` | PoAIW `c69ed39` (B)       | release-20                   | 2026-10-05 | ce262a7b1167a86204d4f80273b05b7b299df852a99e6c3134e1f22dd41199d7 |
@@ -86,6 +87,7 @@ Source repositories:
 | -------------------------------------------- | ------------------------------------------ |
 | https://github.com/onicai/PoAIW              | `c69ed39e370529ff3348f00b53d0ce6a542e0ced` |
 | https://github.com/onicai/PoAIW (GameState)  | `75984c1d9787f81a80a9ad72df89c3a622c55e54` |
+| https://github.com/onicai/PoAIW (Treasury)   | `a493db163a16f689c98d007d44b80a9fefcb290f` |
 | https://github.com/onicai/funnAI             | `274e9123d5e533f85c215b0b0f4e5dc5cc3b283c` |
 | https://github.com/onicai/llama_cpp_canister | tag `v0.23.0` (`7d3d580`)                  |
 
@@ -123,6 +125,9 @@ make docker-verify-wasm VERIFY_NETWORK=prd   # builds, reads the deployed hash, 
 
 GameState is built from `75984c1` (release-21, `buyCycles`): `git checkout 75984c1` before
 `cd src/GameState`. Verified 2026-10-30.
+
+The Treasury is built from `a493db1` (release-22, liquidity endpoints): `git checkout a493db1` before
+`cd src/Treasury`. Its hash is the one CI built for the release; nobody has rebuilt it independently yet.
 
 ### B. mAIner wasm (ShareService controller and every ShareAgent)
 
