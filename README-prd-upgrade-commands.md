@@ -258,6 +258,8 @@ dfx canister --network $NETWORK call   $SUBNET_0_1_GAMESTATE getPauseProtocolFla
 for m in $(cat $STATE_DIR/methods.txt); do dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE $m '()' > $STATE_DIR/after/$m.txt 2>&1; done
 diff -r $STATE_DIR/before $STATE_DIR/after && echo "STATE IDENTICAL"
 # -> If anything differs that the release didn't intend: roll back, see "Roll back the GameState".
+# -> getAutoTopupAdmin keeps running during the pause: if the auto top-up timer ran in between, its lastRunAt,
+#    running and log may differ. That is expected; its schedule and targets must not.
 
 # Clear orphaned marketplace reservations.
 #
@@ -431,8 +433,12 @@ for t in "${AUTO_TOPUP_TARGETS[@]}"; do
   read -r var threshold topup <<< "$t"
   id=$(target_id $var)
   [[ -z $id ]] && { echo "STOP: $var is not in canister_ids-$NETWORK.env"; break; }
-  if icp canister status $id -n ic --identity $IDENTITY | grep -q "Status visibility: Public"; then
+  st=$(icp canister status $id -n ic --identity $IDENTITY)
+  if echo "$st" | grep -q "Status visibility: Public"; then
     echo "SKIP $var: status is public"; continue
+  fi
+  if echo "$st" | grep -q "status viewer: $GS"; then
+    echo "SKIP $var: the GameState is a status viewer already"; continue
   fi
   icp canister settings update $id --add-status-viewer $GS -n ic --identity $IDENTITY || { echo "STOP at $var"; break; }
 done
@@ -475,7 +481,8 @@ dfx canister --network $NETWORK call $GS setAutoTopupScheduleAdmin '(record { en
 dfx canister --network $NETWORK call $GS getAutoTopupAdmin --identity $IDENTITY
 ```
 
-To add a canister later, for example a new LLM, run steps 1 and 2 for that canister alone. To change a
+To add a canister later, for example a new LLM: put its id in `scripts/canister_ids-$NETWORK.env`, set
+`AUTO_TOPUP_TARGETS=("<its variable> 10 10")` with only that canister, and run steps 1 and 2. To change a
 threshold or a top-up, call `setAutoTopupTargetAdmin` again with the new values: it replaces the entry.
 A top-up is at most 50 T, a threshold at most 1,000 T, and there are at most 50 targets. A mAIner
 can't be a target.
