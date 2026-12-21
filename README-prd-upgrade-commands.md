@@ -433,21 +433,22 @@ for t in "${AUTO_TOPUP_TARGETS[@]}"; do
   read -r var threshold topup <<< "$t"
   id=$(target_id $var)
   [[ -z $id ]] && { echo "STOP: $var is not in canister_ids-$NETWORK.env"; break; }
-  st=$(icp canister status $id -n ic --identity $IDENTITY)
-  if echo "$st" | grep -q "Status visibility: Public"; then
+  vis=$(icp canister status $id -n ic --identity $IDENTITY --json | jq -c '.settings.status_visibility')
+  [[ -z $vis ]] && { echo "STOP: no status for $var"; break; }
+  if [[ $(jq -r '.type' <<< "$vis") == Public ]]; then
     echo "SKIP $var: status is public"; continue
   fi
-  if echo "$st" | grep -q "status viewer: $GS"; then
+  if jq -e --arg gs "$GS" '.value // [] | index($gs)' <<< "$vis" > /dev/null; then
     echo "SKIP $var: the GameState is a status viewer already"; continue
   fi
   icp canister settings update $id --add-status-viewer $GS -n ic --identity $IDENTITY || { echo "STOP at $var"; break; }
 done
 
-# Expect the GameState under "status viewer:" for each target, and no STOP above. Otherwise STOP here.
+# Expect AllowedViewers with the GameState in it, or Public, for each target, and no STOP above. Otherwise STOP here.
 # Undo: icp canister settings update <id> --remove-status-viewer $GS -n ic --identity $IDENTITY
 for t in "${AUTO_TOPUP_TARGETS[@]}"; do
   read -r var threshold topup <<< "$t"
-  echo "$var"; icp canister status $(target_id $var) -n ic --identity $IDENTITY | grep -A3 "Status visibility"
+  echo "$var $(icp canister status $(target_id $var) -n ic --identity $IDENTITY --json | jq -c '.settings.status_visibility')"
 done
 ```
 
