@@ -21,7 +21,6 @@ scripts/get_mainers.sh --network $NETWORK --user <principal>
 # Then run these
 scripts/monitor_logs.sh --network $NETWORK --canister-types [all|protocol|mainers]
 scripts/monitor_gamestate_metrics.sh --network $NETWORK 
-scripts/monitor_gamestate_logs.sh --network $NETWORK 
 scripts/monitor_memory.sh --network $NETWORK --canister-types [all|protocol|mainers]
 scripts/monitor_balance.sh --network $NETWORK --canister-types [all|protocol|mainers]
 

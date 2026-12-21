@@ -8,8 +8,6 @@ make docker-build-base
 make docker-build-wasm
 
 # Deploy the pre-built wasm
-# Note: Post-SNS, this step is replaced with SNS governed deployment.
-dfx generate funnai_backend
 dfx canister --network $NETWORK stop funnai_backend
 dfx canister --network $NETWORK snapshot create funnai_backend
 dfx canister install --wasm out/funnai_backend.wasm \

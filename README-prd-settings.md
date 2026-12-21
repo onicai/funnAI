@@ -8,7 +8,20 @@ First step is to follow the instructions of the README.md to set up a developmen
 # Controller Access
 You must be a controller to be able to call the Admin endpoints of the canisters.
 
-Follow instructions of funnAI/README-prd-upgrade-PoAIW.md
+Check whether you are one, or have a current controller add you to the canister whose settings
+you change. A controller can install any code, so add no more than you need:
+
+```bash
+# From folder: funnAI
+NETWORK=prd
+
+scripts/am_i_controller.sh --network $NETWORK --canister-types protocol
+
+dfx canister --network $NETWORK update-settings <canister-id> --add-controller <your-principal>
+
+# To remove it again
+dfx canister --network $NETWORK update-settings <canister-id> --remove-controller <your-principal>
+```
 
 # FUNNAI reward per challenge
 
