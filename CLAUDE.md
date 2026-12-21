@@ -89,5 +89,8 @@ commands.
   and it builds the website. Other changes start no run, and nothing in CI tests `scripts/`.
 - The same smoke tests run with `make smoketest` in `src/funnai_backend`. That stops the
   local dfx network and starts it again empty.
+- Pushing a `release-N` tag on a commit of `master` starts `cicd-ubuntu` too. When it passes,
+  it publishes a GitHub release with the backend, the website and their sha256. PoAIW has its
+  own releases and numbering.
 - `verify-wasm` is started by hand. It rebuilds the backend and compares its hash with the
   deployed one.
