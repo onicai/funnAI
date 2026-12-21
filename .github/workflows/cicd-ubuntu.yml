@@ -38,7 +38,7 @@ jobs:
         # Keep in sync with on.push.paths above
         include:
           - canister: funnai_backend
-            canister_name: funnai_backend
+            wasm_name: funnai_backend
 
     steps:
       - name: checkout
@@ -60,6 +60,25 @@ jobs:
       - name: build wasm with Docker (reproducible build)
         working-directory: src/${{ matrix.canister }}
         run: make docker-build-wasm
+
+      # Before the smoke tests, which install unpinned tools on the runner
+      - name: record the hashes of the release files
+        working-directory: src/${{ matrix.canister }}/out
+        run: |
+          set -euo pipefail
+          sha256sum ${{ matrix.wasm_name }}.{wasm,did,most} | tee "$RUNNER_TEMP/release-files.sha256"
+
+      - name: upload the release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.wasm_name }}
+          overwrite: true # a re-run after a failed smoke test uploads again
+          path: |
+            src/${{ matrix.canister }}/out/${{ matrix.wasm_name }}.wasm
+            src/${{ matrix.canister }}/out/${{ matrix.wasm_name }}.did
+            src/${{ matrix.canister }}/out/${{ matrix.wasm_name }}.most
+          if-no-files-found: error
+          retention-days: 14
 
       - name: setup python
         uses: actions/setup-python@v5
@@ -108,6 +127,10 @@ jobs:
           mops install
           make smoketest
 
+      - name: check that the smoke tests ran on the release files
+        working-directory: src/${{ matrix.canister }}/out
+        run: sha256sum -c "$RUNNER_TEMP/release-files.sha256"
+
   reproducible-build-frontend:
     name: reproducible-build funnai_frontend
     runs-on: ubuntu-22.04
@@ -145,3 +168,69 @@ jobs:
             src/funnai_frontend/out/assets.tar.xz
             src/funnai_frontend/out/versions.txt
           retention-days: 14
+
+      # The whole dist/, with .ic-assets.json and the .reproducible-build stamp that
+      # `dfx deploy` needs; assets.tar.xz leaves these out.
+      - name: pack the release files
+        working-directory: src/funnai_frontend/out
+        run: |
+          set -euo pipefail
+          mkdir release
+          cp dist.sha256 release/
+          tar -cJf release/funnai_frontend_dist.tar.xz \
+            --mtime="@$(git log -1 --pretty=%ct)" --sort=name \
+            --owner=0 --group=0 --numeric-owner --format=gnu \
+            dist
+
+      - name: upload the release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-funnai_frontend
+          path: src/funnai_frontend/out/release/
+          if-no-files-found: error
+          retention-days: 14
+
+  # A pushed release-N tag starts this workflow too: path filters do not apply to tags.
+  release:
+    if: startsWith(github.ref, 'refs/tags/release-')
+    needs: [reproducible-build, reproducible-build-frontend]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: check that the commit is on master
+        run: |
+          set -euo pipefail
+          status=$(gh api "repos/$GH_REPO/compare/master...$GITHUB_SHA" --jq .status)
+          if [ "$status" != identical ] && [ "$status" != behind ]; then
+            echo "::error::$TAG is not on master (compare says: $status)"
+            exit 1
+          fi
+
+      - name: download the release files
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: files
+
+      - name: create the GitHub release
+        working-directory: files
+        run: |
+          set -euo pipefail
+          sha256sum * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          {
+            echo "Built by [CI]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID) from commit $GITHUB_SHA."
+            echo
+            echo "sha256 of each file:"
+            echo
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+          } > ../notes.md
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file ../notes.md *
