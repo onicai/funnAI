@@ -373,7 +373,9 @@ Check after every GameState upgrade. The schedule and targets survive the upgrad
 again by itself when the schedule is enabled.
 
 ```bash
+# From the root of the funnAI main clone: a worktree has no .icp-identity
 IDENTITY=$(awk 'NF && substr($1,1,1) != "#" {print $1; exit}' .icp-identity)
+: ${IDENTITY:?no deploy identity in .icp-identity}
 
 # Expect enabled = true and the targets below. lastRunAt is in nanoseconds since the epoch; the restarted
 # timer runs one interval after the upgrade, so it can be up to two intervals old now.
@@ -385,7 +387,7 @@ Set up the automatic top-ups (one time, after the release that introduces them).
 canister settings and send cycles, so they need the approval that `CLAUDE.md` describes.
 
 ```bash
-# The targets: canister, threshold and top-up in T cycles.
+# The targets on prd: canister, threshold and top-up in T cycles. Other networks have fewer canisters.
 # The Judge, Challenger and mAInerCreator send cycles back to the GameState above 40 T: keep their threshold plus
 # top-up below that.
 AUTO_TOPUP_TARGETS=(
@@ -411,21 +413,27 @@ AUTO_TOPUP_TARGETS=(
   "SUBNET_2_4_SHARE_SERVICE_LLM_3 10 10"
 )
 
+# From the root of the funnAI main clone: a worktree has no .icp-identity
 IDENTITY=$(awk 'NF && substr($1,1,1) != "#" {print $1; exit}' .icp-identity)
+: ${IDENTITY:?no deploy identity in .icp-identity}
 
 # 1. Make the GameState a status viewer of each target. Needs icp-cli, with the deploy identity imported
 #    into it: dfx has no status viewers. Expect the GameState under "status viewer:" in each status.
+#    A target whose status visibility is public needs no viewer, and icp-cli refuses to add one: skip it.
+#    The loops stop at the first failure, and skip a target whose variable the network's env file lacks.
 #    Undo: icp canister settings update <id> --remove-status-viewer $SUBNET_0_1_GAMESTATE -n ic --identity $IDENTITY
 for t in "${AUTO_TOPUP_TARGETS[@]}"; do
   read -r var threshold topup <<< "$t"
-  icp canister settings update ${(P)var} --add-status-viewer $SUBNET_0_1_GAMESTATE -n ic --identity $IDENTITY
+  [[ -z ${(P)var} ]] && { echo "SKIP $var: not in canister_ids-$NETWORK.env"; continue; }
+  icp canister settings update ${(P)var} --add-status-viewer $SUBNET_0_1_GAMESTATE -n ic --identity $IDENTITY || { echo "STOP at $var"; break; }
   icp canister status ${(P)var} -n ic --identity $IDENTITY | grep -A3 "Status visibility"
 done
 
 # 2. Register the targets. Undo: removeAutoTopupTargetAdmin '(principal "<id>")'
 for t in "${AUTO_TOPUP_TARGETS[@]}"; do
   read -r var threshold topup <<< "$t"
-  dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setAutoTopupTargetAdmin "(record { canisterId = principal \"${(P)var}\"; name = \"$var\"; thresholdCycles = ${threshold}_000_000_000_000 : nat; topupCycles = ${topup}_000_000_000_000 : nat })" --identity $IDENTITY
+  [[ -z ${(P)var} ]] && { echo "SKIP $var: not in canister_ids-$NETWORK.env"; continue; }
+  dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setAutoTopupTargetAdmin "(record { canisterId = principal \"${(P)var}\"; name = \"$var\"; thresholdCycles = ${threshold}_000_000_000_000 : nat; topupCycles = ${topup}_000_000_000_000 : nat })" --identity $IDENTITY | tee /dev/stderr | grep -q "variant { Ok" || { echo "STOP at $var"; break; }
 done
 
 # 3. Run once by hand. Expect a record per target with balanceCycles = opt ... and error = null,
