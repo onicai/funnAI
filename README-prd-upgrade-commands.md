@@ -81,7 +81,8 @@ The order:
 The commands in this document name no identity. How to pass the deploy identity is in [CLAUDE.md](CLAUDE.md),
 section "Calls to the canisters".
 
-The LLMs, the token ledger and the token index have their own releases; see their sections.
+The [LLMs](#deploy-or-upgrade-llms), the [token ledger](https://github.com/onicai/PoAIW/blob/main/src/TokenLedger/README.md)
+and the [token index](https://github.com/onicai/PoAIW/blob/main/src/TokenIndex/README.md) come from other releases.
 
 ## Make a release
 
@@ -1314,8 +1315,7 @@ start, snapshot or status one, and `upgrade_mainers.sh` cannot run.
 
 > 🚨 **The mAInerCreator has no method to make the maintainers controllers of these ShareAgents again.**
 > https://github.com/onicai/PoAIW/pull/170, which would have added one, was closed without merging, and nothing
-> has replaced it. `scripts/add_maintainer_controllers.sh` needs that
-> method, so it does not work.
+> has replaced it. `scripts/add_maintainer_controllers.sh` needs that method, so it does not work.
 
 A newly created mAIner still starts with the mAInerCreator and both maintainers as controllers. This brings it in
 line with the others:
@@ -1428,8 +1428,9 @@ rm -rf dist
 tar -xJf $RELEASE_DIR/funnai_frontend_dist.tar.xz
 # On some drives macOS adds ._ files, and the deploy would upload them
 find dist -name '._*' -delete
-# Expect OK for every file, and the same number twice
+# Expect OK for every file
 (cd dist && shasum -a 256 -c $RELEASE_DIR/dist.sha256)
+# Expect 2 more files than hashes: dist.sha256 leaves out .ic-assets.json and .reproducible-build
 find dist -type f | wc -l; wc -l < $RELEASE_DIR/dist.sha256
 
 # Expect COMMIT to be the checked-out commit, and NETWORK=prd.
@@ -2152,8 +2153,9 @@ If you want to do it all manually, follow these steps:
 ## IMPORTANT: Also upload wasm to mAInerCreator
 
 The mAIners get `mainer_canister.wasm` of a PoAIW release, the same file as the ShareService controller. Copy it
-to `PoAIW/src/mAInerCreator/files` and upload it to the mAInerCreator with the steps after "PROMOTE a release" in
-[Upgrade the mAInerCreator](#upgrade).
+to `PoAIW/src/mAInerCreator/files` and upload it to the mAInerCreator. The steps are in the section
+[Upgrade](#upgrade) of the mAInerCreator: set its variables, download and check its files, and then take the steps
+from "PROMOTE a release" on.
 
 Check the compatibility before that. Only a controller can read the stable types of a mAIner, so use the
 ShareService controller in its place. That is valid only while both run the same module hash, so do it before you
