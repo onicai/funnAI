@@ -214,7 +214,7 @@ echo $SUBNET_0_1_GAMESTATE
 
 # from folder: PoAIW/src/GameState
 RELEASE_REPO=onicai/PoAIW
-RELEASE=release-22       # the release to deploy
+RELEASE=release-22       # change to the release that you deploy
 RELEASE_DIR=/tmp/PoAIW-$RELEASE
 NAME=game_state_canister
 CANISTER=$SUBNET_0_1_GAMESTATE
@@ -418,7 +418,7 @@ echo $SUBNET_0_1_CHALLENGER
 
 # from folder: PoAIW/src/Challenger
 RELEASE_REPO=onicai/PoAIW
-RELEASE=release-22       # the release to deploy
+RELEASE=release-22       # change to the release that you deploy
 RELEASE_DIR=/tmp/PoAIW-$RELEASE
 NAME=challenger_ctrlb_canister
 CANISTER=$SUBNET_0_1_CHALLENGER
@@ -499,7 +499,7 @@ echo $SUBNET_0_1_SHARE_SERVICE
 
 # from folder: PoAIW/src/mAIner
 RELEASE_REPO=onicai/PoAIW
-RELEASE=release-22       # the release to deploy
+RELEASE=release-22       # change to the release that you deploy
 RELEASE_DIR=/tmp/PoAIW-$RELEASE
 NAME=mainer_canister
 CANISTER=$SUBNET_0_1_SHARE_SERVICE
@@ -592,7 +592,7 @@ echo $SUBNET_0_1_SHARE_SERVICE
 
 # from folder: PoAIW/src/mAIner
 RELEASE_REPO=onicai/PoAIW
-RELEASE=release-22       # the release to deploy
+RELEASE=release-22       # change to the release that you deploy
 RELEASE_DIR=/tmp/PoAIW-$RELEASE
 NAME=mainer_canister
 CANISTER=$SUBNET_0_1_SHARE_SERVICE
@@ -672,7 +672,7 @@ echo $SUBNET_0_1_JUDGE
 
 # from folder: PoAIW/src/Judge
 RELEASE_REPO=onicai/PoAIW
-RELEASE=release-22       # the release to deploy
+RELEASE=release-22       # change to the release that you deploy
 RELEASE_DIR=/tmp/PoAIW-$RELEASE
 NAME=judge_ctrlb_canister
 CANISTER=$SUBNET_0_1_JUDGE
@@ -748,7 +748,7 @@ echo $SUBNET_0_2_API
 
 # from folder: PoAIW/src/Api
 RELEASE_REPO=onicai/PoAIW
-RELEASE=release-22       # the release to deploy
+RELEASE=release-22       # change to the release that you deploy
 RELEASE_DIR=/tmp/PoAIW-$RELEASE
 NAME=api_canister
 CANISTER=$SUBNET_0_2_API
@@ -941,7 +941,7 @@ echo $SUBNET_0_2_ARCHIVE
 
 # from folder: PoAIW/src/ArchiveChallenges
 RELEASE_REPO=onicai/PoAIW
-RELEASE=release-22       # the release to deploy
+RELEASE=release-22       # change to the release that you deploy
 RELEASE_DIR=/tmp/PoAIW-$RELEASE
 NAME=archive_challenges_canister
 CANISTER=$SUBNET_0_2_ARCHIVE
@@ -991,7 +991,7 @@ echo $SUBNET_0_1_TREASURY
 
 # from folder: PoAIW/src/Treasury
 RELEASE_REPO=onicai/PoAIW
-RELEASE=release-22       # the release to deploy
+RELEASE=release-22       # change to the release that you deploy
 RELEASE_DIR=/tmp/PoAIW-$RELEASE
 NAME=funnai_treasury_canister
 CANISTER=$SUBNET_0_1_TREASURY
@@ -1082,7 +1082,7 @@ echo "SCHNORR_KEY_NAME=$SCHNORR_KEY_NAME"
 
 # from folder: PoAIW/src/ckSigner
 RELEASE_REPO=onicai/PoAIW
-RELEASE=release-22       # the release to deploy
+RELEASE=release-22       # change to the release that you deploy
 RELEASE_DIR=/tmp/PoAIW-$RELEASE
 NAME=ck_signer_canister
 CANISTER=$(dfx canister --network $NETWORK id ck_signer_canister)
@@ -1221,7 +1221,7 @@ echo $SUBNET_0_1_MAINER_CREATOR
 
 # from folder: PoAIW/src/mAInerCreator
 RELEASE_REPO=onicai/PoAIW
-RELEASE=release-22       # the release to deploy
+RELEASE=release-22       # change to the release that you deploy
 RELEASE_DIR=/tmp/PoAIW-$RELEASE
 NAME=mainer_creator_canister
 CANISTER=$SUBNET_0_1_MAINER_CREATOR
@@ -1371,7 +1371,7 @@ echo $NETWORK
 
 # from folder: funnAI/src/funnai_backend
 RELEASE_REPO=onicai/funnAI
-RELEASE=release-1       # the release to deploy
+RELEASE=release-1       # change to the release that you deploy
 RELEASE_DIR=/tmp/funnAI-$RELEASE
 NAME=funnai_backend
 CANISTER=funnai_backend
@@ -1412,7 +1412,7 @@ release, and verify by hashing live HTTPS bodies.
 echo $NETWORK
 
 # from folder: funnAI
-RELEASE=release-1       # the release to deploy
+RELEASE=release-1       # change to the release that you deploy
 RELEASE_DIR=/tmp/funnAI-$RELEASE
 
 # Check out the commit of the release: `dfx deploy` uses the dist/ only when it was built from the checked-out commit
