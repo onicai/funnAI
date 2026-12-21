@@ -1078,14 +1078,17 @@ dfx canister --network $NETWORK call $SUBNET_0_1_MAINER_CREATOR getAdminRoles
 
 ## Maintenance window: maintainers as controllers of the ShareAgents
 
-Every ShareAgent has the mAInerCreator as its **sole** controller, so the maintainers
-cannot stop, start, snapshot or status one, and `upgrade_mainers.sh` cannot run. The way
-back in is `addMaintainerControllersToMainerAdmin` on the mAInerCreator, which can only be
-called by a controller of the mAInerCreator.
+The 754 ShareAgents on prd have the mAInerCreator as their **sole** controller, so the
+maintainers cannot stop, start, snapshot or status one, and `upgrade_mainers.sh` cannot run.
+The way back in is `addMaintainerControllersToMainerAdmin` on the mAInerCreator, which can
+only be called by a controller of the mAInerCreator.
 
 > 🚨 **Not possible yet.** The mAInerCreator on PoAIW `main` and on prd does not have this
 > method. It comes with https://github.com/onicai/PoAIW/pull/170, which is not merged. Until
-> a build with it runs, the maintainers cannot become controllers of a ShareAgent.
+> a build with it runs, the maintainers cannot become controllers of these ShareAgents again.
+>
+> A mAIner that is created before then still starts with the mAInerCreator and both maintainers
+> as controllers. Step 3 with `--mainer <canister-id>` brings it in line.
 
 ```bash
 # from folder: funnAI
@@ -1906,8 +1909,8 @@ If you want to do it all manually, follow these steps:
 
 # Upgrade the mAIners
 
-> 🚨 **A mAIner upgrade campaign begins by making the maintainers controllers.** Every
-> ShareAgent has the mAInerCreator as its sole controller, so `dfx canister stop` and
+> 🚨 **A mAIner upgrade campaign begins by making the maintainers controllers.** The
+> ShareAgents on prd have the mAInerCreator as their sole controller, so `dfx canister stop` and
 > `snapshot create` — and therefore `upgrade_mainers.sh` — fail with a bare authorization
 > error until the maintainers are controllers again. See
 > **"Maintenance window: maintainers as controllers of the ShareAgents"** above, also for
