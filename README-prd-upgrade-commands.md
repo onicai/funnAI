@@ -96,7 +96,8 @@ dfx canister --network $NETWORK call $SUBNET_0_1_JUDGE         stopTimerExecutio
 # Wait until it no longer takes answers from the GameState: expect "isProcessingSubmissions: false"
 dfx canister --network $NETWORK call $SUBNET_0_1_JUDGE         getIsProcessingSubmissionsAdmin
 # Then wait until every "calling judgeChallengeResponseDoIt_" is followed by a "returned from addScoredResponse"
-# or an error. A job usually takes 1 to 2 minutes, and can take 4.
+# or an error. A job usually takes 1 to 2 minutes, and can take 4. If the call to the LLM itself fails, no such line
+# follows: 10 minutes after its start, count the job as ended.
 dfx canister --network $NETWORK logs $SUBNET_0_1_JUDGE | grep -E "calling judgeChallengeResponseDoIt_|returned from addScoredResponse|processSubmission error" | cut -c1-200 | tail
 
 # -> pause is next step
@@ -395,8 +396,8 @@ dfx canister --network $NETWORK call $SUBNET_0_1_CHALLENGER getAdminRoles
 # upgrade the ShareService
 
 > **Before the upgrade:** [pause the protocol](#which-upgrades-need-a-protocol-pause), and check that the
-> [sale of new mAIners is closed](#close-the-sale-of-new-mainers-and-the-marketplace), because creating a
-> mAIner also calls the ShareService.
+> [sale of new mAIners is closed](#close-the-sale-of-new-mainers-and-the-marketplace) and that no mAIner
+> upgrade is running, because creating, upgrading or reinstalling a mAIner also calls the ShareService.
 
 > **After upgrade, re-arm both transient timers** (both are cleared by every
 > upgrade): `startTimerExecutionAdmin` (recurring action) and
@@ -1504,9 +1505,15 @@ pause, no challenge drain. `scripts/upgrade_llms.sh` takes ONE LLM offline at a
 time (removes it from its controller, snapshots, installs, reloads the model,
 re-registers) while the protocol keeps running on the other LLMs.
 
-This also holds when the prompt-cache format changes between two versions. Since
-llama_cpp_canister v0.23.0, an LLM discards a prompt cache that it cannot trust, and reads
+When the version you install is llama_cpp_canister v0.23.0 or later, this also holds when the
+prompt-cache format changed: the LLM discards a prompt cache that it cannot trust, and reads
 the prompt again. That only takes longer.
+
+🚨 **Going back to a version older than v0.23.0** is different: it does not check the caches.
+Unless the `llama_cpp_onicai_fork` commit is the same in both releases, the caches of all open
+challenges must be gone first: stop the Challenger timer, wait until `getNumCurrentChallengesAdmin`
+and `getNumOpenSubmissionsForOpenChallengesAdmin` on the GameState both return 0, and then
+[pause the protocol](#which-upgrades-need-a-protocol-pause).
 
 We create, update & manage the LLMs from these folders:
 - `PoAIW/llms/Challenger`
@@ -1829,8 +1836,9 @@ scripts/add_llm.sh --network $NETWORK --canister-id <new-canister-id>
 No protocol pause and no drain: the script takes the LLM away from its controller first. The
 Challenger has only one LLM, so no new challenges are made while that one is upgraded.
 
-- Do not skip the 180-second wait that the script offers to skip. A job that still runs on the LLM is
-  lost when the LLM stops.
+- A job that still runs on the LLM is lost when the LLM stops, and a Judge job can take longer than the
+  script's 180-second wait. So when the script asks `Skip the delay?`, first look at the controller's log
+  (commands below) until the last job of this LLM has ended. Then answer `n`: do not skip the wait.
 - **Judge and ShareService: replace only one LLM first**, with `--canister-id`. Do the others only after
   that LLM has correctly taken part in the protocol: it generated (ShareService) or scored (Judge) a real
   answer. The script's own test generates only one token. When there is no work, wait for it.
