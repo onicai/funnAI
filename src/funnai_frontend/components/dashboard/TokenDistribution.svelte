@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from "svelte";
   import { store } from "../../stores/store";
   import { formatLargeNumber } from "../../helpers/utils/numberFormatUtils";
-  import { fetchTokens, FUNNAI_CANISTER_ID } from "../../helpers/token_helpers";
+  import { fetchTokens, FUNNAI_CANISTER_ID, funnaiSymbol, isFunnaiToken } from "../../helpers/token_helpers";
   import { walletDataStore } from "../../helpers/WalletDataService";
   import { formatBalance } from "../../helpers/utils/numberFormatUtils";
   import ICPSwapService, { type ICPSwapTokenData } from "../../helpers/icpswapService";
@@ -113,7 +113,7 @@
       
       // Get FUNNAI token info from local source first
       const tokensResult = await fetchTokens({});
-      const foundFunnaiToken = tokensResult.tokens.find(token => token.symbol === "FUNNAI");
+      const foundFunnaiToken = tokensResult.tokens.find(isFunnaiToken);
       
       if (foundFunnaiToken) {
         funnaiToken = foundFunnaiToken;
@@ -290,7 +290,7 @@
         </span>
       </div>
       <h3 class="mt-1 text-base font-semibold tracking-tight text-white">{title}</h3>
-      <p class="mt-0.5 text-sm text-gray-500">FUNNAI price, market cap, and your balance</p>
+      <p class="mt-0.5 text-sm text-gray-500">{$funnaiSymbol} price, market cap, and your balance</p>
     </div>
     <span class="inline-flex h-4 w-4 shrink-0 mt-1 items-center justify-center">
       {#if loading || (isAuthenticated && isLoadingUserBalance)}
@@ -352,7 +352,7 @@
                 {userBalance.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 8 })}
               </span>
             {/if}
-            <span class="agent-metric-unit">FUNNAI</span>
+            <span class="agent-metric-unit">{$funnaiSymbol}</span>
             {#if !isLoadingUserBalance && isWhale()}
               <span class="text-xl leading-none" title="Whale Alert! You hold {getUserSupplyPercentage()}% of total supply">🐋</span>
             {/if}

@@ -1,17 +1,47 @@
+import { readable } from "svelte/store";
 import {
-  canisterIds
+  canisterIds,
+  canisterIDLs
 } from "../stores/store";
+import { createAnonymousActorHelper } from "./utils/actorUtils";
 
 const gameStateCanisterId = canisterIds.gameStateCanisterId;
 
-// Export FUNNAI canister ID for use in other components
-export const FUNNAI_CANISTER_ID = "vpyot-zqaaa-aaaaa-qavaq-cai";
+// Ledger and index of the game token, per network.
+// The testing network has no entry until its test ledger is deployed, so a testing
+// build fails here instead of running against the prd ledger.
+const PRD_TOKEN_CANISTERS = {
+  ledger: "vpyot-zqaaa-aaaaa-qavaq-cai",
+  index: "mziuv-biaaa-aaaaa-qccrq-cai",
+};
+const TOKEN_CANISTERS_BY_NETWORK: Record<string, { ledger: string; index: string }> = {
+  ic: PRD_TOKEN_CANISTERS,
+  prd: PRD_TOKEN_CANISTERS,
+  development: PRD_TOKEN_CANISTERS,
+  demo: PRD_TOKEN_CANISTERS,
+  local: PRD_TOKEN_CANISTERS,
+};
+
+const tokenCanisters = TOKEN_CANISTERS_BY_NETWORK[process.env.DFX_NETWORK];
+if (!tokenCanisters) {
+  throw new Error(`No token ledger configured for network '${process.env.DFX_NETWORK}'`);
+}
+
+// Export FUNNAI canister IDs for use in other components
+export const FUNNAI_CANISTER_ID = tokenCanisters.ledger;
+export const FUNNAI_INDEX_CANISTER_ID = tokenCanisters.index;
+
+// Identify the game token by canister ID, because its symbol comes from the ledger
+export const isFunnaiToken = (token?: { canister_id?: string } | null): boolean =>
+  token?.canister_id === FUNNAI_CANISTER_ID;
+
+const FALLBACK_FUNNAI_SYMBOL = "FUNNAI";
 
 const availableTokens: FE.Token[] = [
   {
     canister_id: FUNNAI_CANISTER_ID,
-    name: "FUNNAI",
-    symbol: "FUNNAI",
+    name: FALLBACK_FUNNAI_SYMBOL,
+    symbol: FALLBACK_FUNNAI_SYMBOL,
     decimals: 8,
     address: FUNNAI_CANISTER_ID,
     fee: 0.00000001,
@@ -171,10 +201,58 @@ const availableTokens: FE.Token[] = [
   }
 ];
 
+type FunnaiMetadata = Partial<Pick<FE.Token, "name" | "logo_url" | "fee" | "fee_fixed">> &
+  Pick<FE.Token, "symbol">;
+
+let funnaiMetadataRequest: Promise<FunnaiMetadata | null> | null = null;
+
+// Reads the game token's metadata from its ledger once per page load.
+// Returns null on failure, so callers keep the static values and the next call retries.
+const loadFunnaiMetadata = (): Promise<FunnaiMetadata | null> => {
+  if (!funnaiMetadataRequest) {
+    funnaiMetadataRequest = (async () => {
+      try {
+        const actor = await createAnonymousActorHelper(FUNNAI_CANISTER_ID, canisterIDLs.icrc2);
+        const metadata = new Map<string, any>(await actor.icrc1_metadata());
+        const symbol = metadata.get("icrc1:symbol")?.Text;
+        if (!symbol) {
+          throw new Error("Ledger metadata has no symbol");
+        }
+        const fee = metadata.get("icrc1:fee")?.Nat;
+        const decimals = availableTokens.find(isFunnaiToken).decimals;
+        return {
+          symbol,
+          ...(metadata.get("icrc1:name")?.Text && { name: metadata.get("icrc1:name").Text }),
+          ...(metadata.get("icrc1:logo")?.Text && { logo_url: metadata.get("icrc1:logo").Text }),
+          ...(fee !== undefined && { fee: Number(fee) / 10 ** decimals, fee_fixed: fee.toString() }),
+        };
+      } catch (error) {
+        console.error("Error loading token metadata from the ledger:", error);
+        funnaiMetadataRequest = null;
+        return null;
+      }
+    })();
+  }
+  return funnaiMetadataRequest;
+};
+
+// The game token's symbol as the ledger reports it, for use in UI labels
+export const funnaiSymbol = readable(FALLBACK_FUNNAI_SYMBOL, (set) => {
+  loadFunnaiMetadata().then((metadata) => {
+    if (metadata) {
+      set(metadata.symbol);
+    }
+  });
+});
+
 export const fetchTokens = async (options) => {
+  const funnaiMetadata = await loadFunnaiMetadata();
+  const tokens = availableTokens.map((token) =>
+    funnaiMetadata && isFunnaiToken(token) ? { ...token, ...funnaiMetadata } : token
+  );
   return {
-    tokens: availableTokens,
-    total_count: availableTokens.length,
+    tokens,
+    total_count: tokens.length,
   };
 };
 

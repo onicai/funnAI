@@ -1,8 +1,6 @@
 import { Principal } from '@dfinity/principal';
 import { createAnonymousActorHelper } from './utils/actorUtils';
-
-// Token Index canister ID
-const TOKEN_INDEX_CANISTER_ID = "mziuv-biaaa-aaaaa-qccrq-cai";
+import { FUNNAI_INDEX_CANISTER_ID as TOKEN_INDEX_CANISTER_ID } from './token_helpers';
 
 // Transaction data interfaces based on the API response
 export interface TransactionMint {

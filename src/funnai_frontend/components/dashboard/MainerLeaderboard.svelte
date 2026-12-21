@@ -2,7 +2,7 @@
   import { onMount, onDestroy } from "svelte";
   import { store } from "../../stores/store";
   import { formatFunnaiAmount, formatLargeNumber, formatBalance } from "../../helpers/utils/numberFormatUtils";
-  import { FUNNAI_CANISTER_ID } from "../../helpers/token_helpers";
+  import { FUNNAI_CANISTER_ID, funnaiSymbol } from "../../helpers/token_helpers";
   import { walletDataStore, WalletDataService } from "../../helpers/WalletDataService";
   import { isAnonymousPrincipal } from "../../helpers/utils/accountUtils";
 
@@ -372,7 +372,7 @@
   {#if !isAuthenticated && variant === "user"}
     <div class="rounded-xl border border-white/6 bg-white/2 px-4 py-8 text-center">
       <p class="text-sm text-gray-400 mb-1">Connect your wallet to see your mAIner leaderboard</p>
-      <p class="text-xs text-gray-500">Requires at least {MIN_FUNNAI_REQUIRED} FUNNAI tokens</p>
+      <p class="text-xs text-gray-500">Requires at least {MIN_FUNNAI_REQUIRED} {$funnaiSymbol} tokens</p>
     </div>
   {:else if isAuthenticated && shouldShowLoadingForWallet && variant === "user"}
     <div class="text-center py-8">
@@ -383,7 +383,7 @@
         Loading wallet data...
       </p>
       <p class="text-xs text-gray-500">
-        Checking FUNNAI balance for leaderboard access
+        Checking {$funnaiSymbol} balance for leaderboard access
       </p>
     </div>
   {:else if isAuthenticated && !hasEnoughFunnai && !shouldShowLoadingForWallet && variant === "user"}
@@ -394,10 +394,10 @@
         </svg>
       </div>
       <p class="text-sm text-gray-400 mb-2">
-        You need at least {MIN_FUNNAI_REQUIRED} FUNNAI tokens to access the mAIner leaderboard
+        You need at least {MIN_FUNNAI_REQUIRED} {$funnaiSymbol} tokens to access the mAIner leaderboard
       </p>
       <p class="text-xs text-gray-500">
-        Your balance: {userFunnaiBalance.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })} FUNNAI
+        Your balance: {userFunnaiBalance.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })} {$funnaiSymbol}
       </p>
     </div>
   {:else if $store.userMainersLoadStatus === 'error'}
@@ -471,7 +471,7 @@
               </td>
               <!-- <td class="py-3 px-2 text-right">
                 <div class="text-sm font-semibold text-emerald-400">
-                  {formatFunnaiAmount(entry.winnings)} FUNNAI
+                  {formatFunnaiAmount(entry.winnings)} {$funnaiSymbol}
                 </div>
               </td> -->
               <td class="py-3 px-2 text-center">

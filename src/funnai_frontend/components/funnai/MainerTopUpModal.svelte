@@ -8,7 +8,7 @@
   import { IcrcService } from "../../helpers/IcrcService";
   import BigNumber from "bignumber.js";
   import { formatBalance, formatLargeNumber } from "../../helpers/utils/numberFormatUtils";
-  import { fetchTokens, protocolConfig } from "../../helpers/token_helpers";
+  import { fetchTokens, isFunnaiToken, protocolConfig } from "../../helpers/token_helpers";
   import { getBonusCyclesTopupInPercent } from "../../helpers/gameState";
   import { createAnonymousActorHelper } from "../../helpers/utils/actorUtils";
   import { MIN_AMOUNT, MAX_AMOUNT, CELEBRATION_DURATION, CELEBRATION_ENABLED } from "../../helpers/config/topUpConfig";
@@ -31,11 +31,12 @@
   
   // Token configurations - now supporting ICP, FUNNAI, BOB, and ckBTC
   let availableTokens: any[] = [];
-  let selectedTokenSymbol: 'ICP' | 'FUNNAI' | 'BOB' | 'ckBTC' = 'ICP';
+  let selectedTokenSymbol: string = 'ICP';
   let isTokenLoading: boolean = true;
-  
+
   // Get currently selected token
   $: selectedToken = availableTokens.find(t => t.symbol === selectedTokenSymbol);
+  $: isFunnaiSelected = isFunnaiToken(selectedToken);
   let icpToken;
   
   // Load token data from token_helpers
@@ -44,7 +45,7 @@
     try {
       const result = await fetchTokens({});
       icpToken = result.tokens.find(t => t.symbol === "ICP");
-      const funnaiToken = result.tokens.find(t => t.symbol === "FUNNAI");
+      const funnaiToken = result.tokens.find(isFunnaiToken);
       const bobToken = result.tokens.find(t => t.symbol === "BOB");
       const ckbtcToken = result.tokens.find(t => t.symbol === "ckBTC");
       
@@ -55,37 +56,8 @@
       }
     } catch (error) {
       console.error("Error loading token data:", error);
-      // Fallback to default values if token data can't be loaded
-      availableTokens = [
-        {
-          name: "Internet Computer",
-          symbol: "ICP",
-          decimals: 8,
-          fee_fixed: "10000", // 0.0001 ICP fee
-          canister_id: "ryjl3-tyaaa-aaaaa-aaaba-cai" // ICP Ledger canister ID
-        },
-        {
-          name: "FUNNAI",
-          symbol: "FUNNAI", 
-          decimals: 8,
-          fee_fixed: "1", // 0.00000001 FUNNAI fee
-          canister_id: "vpyot-zqaaa-aaaaa-qavaq-cai" // FUNNAI canister ID
-        },
-        {
-          name: "BOB",
-          symbol: "BOB",
-          decimals: 8,
-          fee_fixed: "1000000",
-          canister_id: "7pail-xaaaa-aaaas-aabmq-cai"
-        },
-        {
-          name: "ckBTC",
-          symbol: "ckBTC",
-          decimals: 8,
-          fee_fixed: "10",
-          canister_id: "mxzaz-hqaaa-aaaar-qaada-cai"
-        }
-      ];
+      availableTokens = [];
+      errorMessage = "Failed to load token data. Please try again.";
     } finally {
       isTokenLoading = false;
     }
@@ -140,7 +112,7 @@
 
   // Dynamic limits based on token type and conversion rate
   $: dynamicLimits = (() => {
-    if (selectedTokenSymbol === 'FUNNAI' && conversionRate && !conversionRate.isZero()) {
+    if (isFunnaiSelected && conversionRate && !conversionRate.isZero()) {
       // FUNNAI limits: backend max, hardcoded min (1T cycles)
       const E8S_PER_FUNNAI = new BigNumber("100000000000"); // 10^8 units per FUNNAI
       
@@ -148,7 +120,8 @@
       const minFunnaiAmount = FUNNAI_MIN_CYCLES.div(conversionRate);
       
       return {
-        min: Number(minFunnaiAmount.toFixed(8)),
+        // The ledger rejects burns below its transfer fee
+        min: Math.max(Number(minFunnaiAmount.toFixed(8)), selectedToken.fee),
         max: funnaiMaxAmount || 0 // Use backend value or 0 if not loaded
       };
     } else if (selectedTokenSymbol === 'BOB') {
@@ -189,10 +162,11 @@
   $: amountBigInt = isValidAmount && selectedToken
     ? BigInt(new BigNumber(amount).times(new BigNumber(10).pow(selectedToken.decimals)).toString())
     : BigInt(0);
-  $: hasEnoughBalance = isValidAmount && balance >= (amountBigInt + tokenFee);
-  $: showTopupBonus = selectedTokenSymbol !== 'FUNNAI' && bonusCyclesTopupInPercent > 0;
+  // Top-ups with the game token are burns, which have no fee
+  $: hasEnoughBalance = isValidAmount && balance >= (amountBigInt + (isFunnaiSelected ? BigInt(0) : tokenFee));
+  $: showTopupBonus = !isFunnaiSelected && bonusCyclesTopupInPercent > 0;
   $: bonusMultiplier = 1 + bonusCyclesTopupInPercent / 100;
-  $: isFunnaiUnavailable = selectedTokenSymbol === 'FUNNAI' && (!conversionRate || conversionRate.isZero() || currentMaxAmount === 0);
+  $: isFunnaiUnavailable = isFunnaiSelected && (!conversionRate || conversionRate.isZero() || currentMaxAmount === 0);
   $: canSubmit = hasEnoughBalance && !isValidating && selectedToken && !isFunnaiUnavailable;
   $: if (selectedToken) {
     tokenFee = BigInt(selectedToken.fee_fixed);
@@ -214,7 +188,7 @@
   }
   
   // Load FUNNAI limits when FUNNAI is selected and conversion rate is available
-  $: if (selectedTokenSymbol === 'FUNNAI' && conversionRate && !conversionRate.isZero()) {
+  $: if (isFunnaiSelected && conversionRate && !conversionRate.isZero()) {
     loadFunnaiLimits();
   }
   
@@ -298,7 +272,7 @@
     errorMessage = ""; // Clear any previous error messages
     
     try {
-      if (selectedTokenSymbol === 'FUNNAI') {
+      if (isFunnaiSelected) {
         // Get FUNNAI conversion rate from game state canister
         if (!$store.gameStateCanisterActor) {
           throw new Error("Game state canister not available");
@@ -401,7 +375,7 @@
     } catch (error) {
       console.error("Error loading conversion rate:", error);
       
-      if (selectedTokenSymbol === 'FUNNAI') {
+      if (isFunnaiSelected) {
         if (error.message.includes("currently not available")) {
           errorMessage = "FUNNAI top-ups are currently not available";
           conversionRate = new BigNumber("0");
@@ -465,7 +439,7 @@
     }
     
     // Special handling for FUNNAI when rate is 0 (not available)
-    if (selectedTokenSymbol === 'FUNNAI' && conversionRate.isZero()) {
+    if (isFunnaiSelected && conversionRate.isZero()) {
       cyclesAmount = "0";
       grossCyclesAmount = "0";
       bonusCyclesAmount = "0";
@@ -487,7 +461,7 @@
       const grossCycles = smallestUnitAmount.times(smallestUnitToCycleRatio);
       let bonusCycles = new BigNumber(0);
 
-      if (selectedTokenSymbol !== 'FUNNAI' && bonusCyclesTopupInPercent > 0) {
+      if (!isFunnaiSelected && bonusCyclesTopupInPercent > 0) {
         bonusCycles = grossCycles.times(bonusCyclesTopupInPercent / 100);
       }
 
@@ -507,7 +481,7 @@
   }
 
   // Handle token selection change
-  function handleTokenChange(tokenSymbol: 'ICP' | 'FUNNAI' | 'BOB' | 'ckBTC') {
+  function handleTokenChange(tokenSymbol: string) {
     selectedTokenSymbol = tokenSymbol;
     // Reset amount when switching tokens to avoid confusion
     amount = "";
@@ -564,7 +538,7 @@
       }
 
       // Additional FUNNAI-specific security checks
-      if (selectedTokenSymbol === 'FUNNAI') {
+      if (isFunnaiSelected) {
         if (!conversionRate || conversionRate.isZero()) {
           throw new Error("FUNNAI top-ups are currently not available");
         }
@@ -606,7 +580,7 @@
       };
 
       let result;
-      if (selectedTokenSymbol !== 'FUNNAI' && selectedTokenSymbol !== 'ICP') {
+      if (!isFunnaiSelected && selectedTokenSymbol !== 'ICP') {
         // Swap any other tokens than FUNNAI to ICP first, then proceed with ICP flow
         validatingMessage = `Swapping ${selectedToken.symbol} to ICP...`;
         console.log("Starting swap for token: ", selectedToken.symbol);
@@ -720,7 +694,7 @@
 
         // Create the backend promise based on token type
         let backendPromise: Promise<any>;
-        if (selectedTokenSymbol === 'FUNNAI') {
+        if (isFunnaiSelected) {
           // For FUNNAI, use the FUNNAI-specific endpoint
           if (!$store.gameStateCanisterActor) {
             throw new Error("Game state canister not available");
@@ -885,7 +859,7 @@
               >
                 Top up Max ({currentMaxAmount} {selectedToken?.symbol || 'Token'})
               </button>
-            {:else if selectedTokenSymbol === 'FUNNAI' && isLoadingFunnaiLimits}
+            {:else if isFunnaiSelected && isLoadingFunnaiLimits}
               <span class="text-xs text-gray-500">Loading max amount...</span>
             {/if}
           </div>
@@ -916,7 +890,7 @@
               Maximum amount: {currentMaxAmount} {selectedToken?.symbol || 'Token'}
             </div>
           {/if}
-          {#if isMaxAmount && hasEnoughBalance && selectedTokenSymbol !== 'FUNNAI'}
+          {#if isMaxAmount && hasEnoughBalance && !isFunnaiSelected}
             <div class="mt-1 text-xs text-agent-purple font-medium">
               Maximum amount selected
             </div>
@@ -950,7 +924,7 @@
             </div>
             <div class="text-sky-400/70 text-xs">
               The mAIner is credited the net amount after protocol conversion
-              {#if selectedTokenSymbol !== 'ICP' && selectedTokenSymbol !== 'FUNNAI'}
+              {#if selectedTokenSymbol !== 'ICP' && !isFunnaiSelected}
                 and any swap/ledger fees
               {/if}.
             </div>
@@ -980,7 +954,7 @@
         {#if isFunnaiUnavailable}
           <div class="p-3 bg-amber-500/5 rounded-xl border border-amber-500/20">
             <p class="text-sm text-amber-300">
-              {#if selectedTokenSymbol === 'FUNNAI' && currentMaxAmount === 0}
+              {#if isFunnaiSelected && currentMaxAmount === 0}
                 FUNNAI top-ups are currently disabled by the backend. Please try again later or use ICP.
               {:else}
                 FUNNAI top-ups are currently not available. Please try again later or use ICP.

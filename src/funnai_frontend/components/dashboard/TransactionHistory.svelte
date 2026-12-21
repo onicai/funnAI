@@ -3,8 +3,9 @@
   import { store } from '../../stores/store';
   import { TransactionService, type ProcessedTransaction } from '../../helpers/TransactionService';
   import { isAnonymousPrincipal } from '../../helpers/utils/accountUtils';
-  
-  export let title: string = "My $FUNNAI Ledger";
+  import { funnaiSymbol } from '../../helpers/token_helpers';
+
+  export let title: string | undefined = undefined;
   export let refreshInterval: number = 30000; // 30 seconds
   export let showPagination: boolean = true;
   export let compact: boolean = false;
@@ -222,19 +223,19 @@
     
     switch (tx.type) {
       case "mint":
-        return `Received ${amount} FUNNAI`;
+        return `Received ${amount} ${$funnaiSymbol}`;
       case "transfer":
         if (tx.from === userPrincipal) {
-          return `Sent ${amount} FUNNAI to ${truncatePrincipal(tx.to || "")}`;
+          return `Sent ${amount} ${$funnaiSymbol} to ${truncatePrincipal(tx.to || "")}`;
         } else {
-          return `Received ${amount} FUNNAI from ${truncatePrincipal(tx.from || "")}`;
+          return `Received ${amount} ${$funnaiSymbol} from ${truncatePrincipal(tx.from || "")}`;
         }
       case "burn":
-        return `Burned ${amount} FUNNAI`;
+        return `Burned ${amount} ${$funnaiSymbol}`;
       case "approve":
-        return `Approved ${amount} FUNNAI for ${truncatePrincipal(tx.spender || "")}`;
+        return `Approved ${amount} ${$funnaiSymbol} for ${truncatePrincipal(tx.spender || "")}`;
       default:
-        return `${tx.type} ${amount} FUNNAI`;
+        return `${tx.type} ${amount} ${$funnaiSymbol}`;
     }
   }
 
@@ -263,7 +264,7 @@
   <div class="relative z-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
     <div class="min-w-0">
       <p class="agent-eyebrow">Ledger</p>
-      <h3 class="mt-0.5 text-base font-semibold tracking-tight text-white">{title}</h3>
+      <h3 class="mt-0.5 text-base font-semibold tracking-tight text-white">{title ?? `My $${$funnaiSymbol} Ledger`}</h3>
       <p class="mt-1 text-sm text-gray-500">
         {#if !hasValidPrincipal}
           Connect wallet to view transactions
@@ -321,11 +322,11 @@
     </div>
   {:else if !hasValidPrincipal}
     <div class="relative z-1 text-center py-10 rounded-xl border border-white/6 bg-white/3">
-      <p class="text-sm text-gray-400">Connect your wallet to view your FUNNAI transaction history</p>
+      <p class="text-sm text-gray-400">Connect your wallet to view your {$funnaiSymbol} transaction history</p>
     </div>
   {:else if transactions.length === 0 && !error}
     <div class="relative z-1 text-center py-10 rounded-xl border border-white/6 bg-white/3">
-      <p class="text-sm text-gray-400">No transactions found. Your FUNNAI transactions will appear here.</p>
+      <p class="text-sm text-gray-400">No transactions found. Your {$funnaiSymbol} transactions will appear here.</p>
     </div>
   {:else}
     {@const displayTransactions = transactions}
@@ -367,7 +368,7 @@
               <p class="text-sm font-semibold tabular-nums {isOutgoing ? 'text-red-400' : 'text-emerald-400'}">
                 {isOutgoing ? '-' : '+'}{amount}
               </p>
-              <p class="text-xs text-gray-500">FUNNAI</p>
+              <p class="text-xs text-gray-500">{$funnaiSymbol}</p>
             </div>
             <div class="col-span-2">
               <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium border border-emerald-500/25 bg-emerald-500/10 text-emerald-300">
@@ -407,7 +408,7 @@
                 <p class="text-base font-semibold tabular-nums {isOutgoing ? 'text-red-400' : 'text-emerald-400'}">
                   {isOutgoing ? '-' : '+'}{amount}
                 </p>
-                <p class="text-xs text-gray-500">FUNNAI</p>
+                <p class="text-xs text-gray-500">{$funnaiSymbol}</p>
               </div>
             </div>
             <div class="flex items-center justify-between text-sm">

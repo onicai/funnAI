@@ -16,7 +16,7 @@
   
   // Import services for fetching token data
   import { IcrcService } from "../helpers/IcrcService";
-  import { fetchTokens } from "../helpers/token_helpers";
+  import { fetchTokens, funnaiSymbol, isFunnaiToken } from "../helpers/token_helpers";
   import { formatBalance, formatLargeNumber } from "../helpers/utils/numberFormatUtils";
   import { BurnService } from "../helpers/BurnService";
   import BigNumber from "bignumber.js";
@@ -63,7 +63,7 @@
       
       // Get FUNNAI token from token helpers
       const tokensResult = await fetchTokens({});
-      const funnaiToken = tokensResult.tokens.find(token => token.symbol === "FUNNAI");
+      const funnaiToken = tokensResult.tokens.find(isFunnaiToken);
       
       if (!funnaiToken) {
         throw new Error("FUNNAI token not found");
@@ -138,7 +138,7 @@
             {:else}
               <span class="min-w-[9ch]">{totalSupply}</span>
             {/if}
-            <span class="agent-metric-unit">$FUNNAI</span>
+            <span class="agent-metric-unit">${$funnaiSymbol}</span>
           </p>
           <p class="agent-metric-hint">In circulation</p>
         </div>
@@ -149,7 +149,7 @@
         <div class="relative z-1 mt-3">
           <p class="agent-metric-value">
             <span class="min-w-[9ch]">21M</span>
-            <span class="agent-metric-unit">$FUNNAI</span>
+            <span class="agent-metric-unit">${$funnaiSymbol}</span>
           </p>
           <p class="agent-metric-hint">Max supply · June 29, 2033</p>
         </div>
@@ -175,7 +175,7 @@
             {:else}
               <span class="min-w-[9ch]">{totalBurned}</span>
             {/if}
-            <span class="agent-metric-unit">$FUNNAI</span>
+            <span class="agent-metric-unit">${$funnaiSymbol}</span>
           </p>
           <p class="agent-metric-hint">Removed from supply</p>
         </div>

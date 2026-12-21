@@ -8,7 +8,7 @@
   import { IcrcService } from "../../helpers/IcrcService";
   import BigNumber from "bignumber.js";
   import { formatBalance } from "../../helpers/utils/numberFormatUtils";
-  import { fetchTokens, protocolConfig } from "../../helpers/token_helpers";
+  import { fetchTokens, funnaiSymbol, isFunnaiToken, protocolConfig } from "../../helpers/token_helpers";
   import { getIsProtocolActive } from "../../helpers/gameState";
 
   export let isOpen: boolean = false;
@@ -35,7 +35,7 @@
     isTokenLoading = true;
     try {
       const result = await fetchTokens({});
-      const token = result.tokens.find(t => t.symbol === "FUNNAI");
+      const token = result.tokens.find(isFunnaiToken);
       
       if (token) {
         funnaiToken = token;
@@ -44,14 +44,8 @@
       }
     } catch (error) {
       console.error("Error loading FUNNAI token data:", error);
-      // Fallback to default values if token data can't be loaded
-      funnaiToken = {
-        name: "FUNNAI",
-        symbol: "FUNNAI", 
-        decimals: 8,
-        fee_fixed: "1", // 0.00000001 FUNNAI fee
-        canister_id: "vpyot-zqaaa-aaaaa-qavaq-cai" // FUNNAI canister ID
-      };
+      funnaiToken = null;
+      errorMessage = "Failed to load token data. Please try again.";
     } finally {
       isTokenLoading = false;
     }
@@ -244,12 +238,12 @@
             <p class="agent-eyebrow mb-1">Performance</p>
             <h3 class="text-base font-semibold tracking-tight text-white">Unlock very high burn rate</h3>
             <p class="mt-1.5 text-sm text-gray-400">
-              Activate <span class="font-medium text-gray-200">Very High</span> (≈6T cycles/day) by burning <span class="font-medium text-gray-200">{BURN_AMOUNT} FUNNAI</span>.
+              Activate <span class="font-medium text-gray-200">Very High</span> (≈6T cycles/day) by burning <span class="font-medium text-gray-200">{BURN_AMOUNT} {$funnaiSymbol}</span>.
             </p>
             <div class="mt-3 rounded-lg border border-white/10 bg-white/3 p-2.5">
               <p class="text-xs font-medium text-gray-300">Permanent burn</p>
               <p class="mt-0.5 text-xs text-gray-500">
-                Burns {BURN_AMOUNT} FUNNAI to unlock the Very High performance tier.
+                Burns {BURN_AMOUNT} {$funnaiSymbol} to unlock the Very High performance tier.
               </p>
             </div>
           </div>
@@ -291,7 +285,7 @@
 
         <!-- Burn Amount Display -->
         <div>
-          <span class="block text-xs text-gray-400 mb-1.5">FUNNAI burn amount</span>
+          <span class="block text-xs text-gray-400 mb-1.5">{$funnaiSymbol} burn amount</span>
           <div class="relative">
             <input
               id="burn-amount-input"
@@ -301,7 +295,7 @@
               disabled
             />
             <div class="absolute inset-y-0 right-0 flex items-center">
-              <span class="pr-3 text-xs sm:text-sm text-gray-400 font-medium">FUNNAI</span>
+              <span class="pr-3 text-xs sm:text-sm text-gray-400 font-medium">{$funnaiSymbol}</span>
             </div>
           </div>
           <div class="mt-1 text-xs text-gray-500">
@@ -312,7 +306,7 @@
         <!-- Balance Check -->
         {#if !hasEnoughBalance && funnaiToken}
           <div class="p-2.5 rounded-xl border border-red-500/30 bg-red-500/10 text-red-300 text-xs sm:text-sm">
-            Insufficient FUNNAI balance. You need {formatBalance(BURN_AMOUNT_BIGINT.toString(), funnaiToken.decimals)} FUNNAI but only have {formatBalance(balance.toString(), funnaiToken.decimals)} FUNNAI.
+            Insufficient {$funnaiSymbol} balance. You need {formatBalance(BURN_AMOUNT_BIGINT.toString(), funnaiToken.decimals)} {$funnaiSymbol} but only have {formatBalance(balance.toString(), funnaiToken.decimals)} FUNNAI.
           </div>
         {/if}
 
@@ -335,7 +329,7 @@
             Processing burn…
           {:else}
             <Flame size={16} />
-            Burn {BURN_AMOUNT} FUNNAI &amp; activate
+            Burn {BURN_AMOUNT} {$funnaiSymbol} &amp; activate
           {/if}
         </button>
       </div>

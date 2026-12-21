@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { FUNNAI_CANISTER_ID, FUNNAI_INDEX_CANISTER_ID } from "../../helpers/token_helpers";
+
   // Token information data
   const tokenLedger = {
     title: "Token Ledger",
-    canisterId: "vpyot-zqaaa-aaaaa-qavaq-cai",
+    canisterId: FUNNAI_CANISTER_ID,
     decimals: 8,
     tokenTypes: ["ICRC-1", "ICRC-2", "ICRC-3"],
     status: "active"
@@ -10,7 +12,7 @@
 
   const tokenIndex = {
     title: "Token Index",
-    canisterId: "mziuv-biaaa-aaaaa-qccrq-cai",
+    canisterId: FUNNAI_INDEX_CANISTER_ID,
     status: "active"
   };
 
