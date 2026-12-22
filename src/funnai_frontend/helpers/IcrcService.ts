@@ -254,6 +254,7 @@ export class IcrcService {
     token: FE.Token,
     payAmount: bigint,
     spender: string = backendCanisterId,
+    exactAmount: boolean = false,
   ): Promise<bigint | null> {
     if (!token?.canister_id) {
       throw new Error("Invalid token: missing canister_id");
@@ -289,9 +290,11 @@ export class IcrcService {
         memo: [],
         from_subaccount: [],
         created_at_time: [],
-        amount: token?.metrics?.total_supply
-          ? BigInt(token.metrics.total_supply.toString().replace("_", ""))
-          : totalAmount * 10n,
+        amount: exactAmount
+          ? totalAmount
+          : token?.metrics?.total_supply
+            ? BigInt(token.metrics.total_supply.toString().replace("_", ""))
+            : totalAmount * 10n,
         expected_allowance: [],
         expires_at: [expiresAt],
         spender: {

@@ -153,6 +153,7 @@
     
     isProcessing = true;
     errorMessage = "";
+    const confirmedPriceE8s = priceE8s;
     
     try {
       // STEP 1: Pre-check for existing reservations
@@ -180,6 +181,16 @@
         throw new Error(reserveResult.error || 'Failed to reserve mAIner');
       }
       
+      // The seller can change the price until the reservation, and the GameState charges the reserved price
+      const reservedPriceE8s = BigInt(reserveResult.listing.priceE8S);
+      if (reservedPriceE8s !== confirmedPriceE8s) {
+        await MarketplaceService.cancelReservation(listing.mainerId);
+        throw new Error(
+          `The price of this mAIner changed from ${formatICP(confirmedPriceE8s)} to ${formatICP(reservedPriceE8s)} ICP. ` +
+          'You have not been charged. Close this window to see the current listings.'
+        );
+      }
+      
       // Store reserved listing info and start timer
       reservedListingInfo = {
         ...reserveResult.listing,
@@ -199,8 +210,9 @@
       
       const approveResult = await IcrcService.checkAndRequestIcrc2Allowances(
         ICP_TOKEN,
-        priceE8s,
-        canisterIds.gameStateCanisterId
+        confirmedPriceE8s,
+        canisterIds.gameStateCanisterId,
+        true
       );
       
       if (approveResult === null) {
