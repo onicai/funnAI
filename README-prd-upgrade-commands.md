@@ -2376,8 +2376,10 @@ If you want to do it all manually, follow these steps:
 > 3. Wait 5 minutes after the last call, so that a call that timed out has also reached the mAInerCreator.
 > 4. Stop and start the mAInerCreator (`$SUBNET_0_1_MAINER_CREATOR`). It only stops once every upgrade it started
 >    has ended. If the stop times out, one is still running: repeat the stop.
-> 5. Check the status of the mAIners in the GameState. "Controller Upgrade in Progress" or "Controller Reinstall in
->    Progress" now means that it failed, and the mAIner may not be mining: repeat that operation, then steps 3 to 5.
+> 5. [Verify the health and the hash](#verify-mainers-health--hash) of each mAIner, and that its timer runs:
+>    `#Running` in the GameState does not prove it. If one failed, find the error in the log of the mAInerCreator
+>    and remove its cause, repeat the operation, then steps 3 to 5. If it fails again, stop and decide first how to
+>    go on.
 > 6. Open again what was open before.
 
 > 🚨 **`upgrade_mainers.sh` cannot upgrade the ShareAgents on prd.** They have the mAInerCreator as
