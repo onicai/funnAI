@@ -1543,8 +1543,8 @@ The frontend is a dfx **assets** canister. `dfx canister info` prints the stock
 certified-assets wasm, which does **not** include the UI. Deploy the `dist/` of the
 release, and verify by hashing live HTTPS bodies.
 
-> A deploy from a release has not been tried yet. Tried on 2026-12-21, with `release-1`: every step below
-> except `dfx deploy` itself, and that `scripts/build-frontend.sh` accepts the `dist/` of the release.
+> Use dfx 0.29.2, the version that CI pins. `dfx deploy` installs the asset canister wasm that comes with the
+> dfx version, so an older dfx puts an older one on the canister. The wasm of 0.29.2 has module hash `423f20ee…`.
 
 ```bash
 # Expect prd. The dist/ of a release is built for prd only: its files hold the prd canister ids.
@@ -1577,7 +1577,11 @@ find dist -type f | wc -l; wc -l < $RELEASE_DIR/dist.sha256
 cat dist/.reproducible-build; git rev-parse HEAD
 
 # Do not run `dfx generate` as part of this deploy: newer dfx emits different JS bindings.
-dfx deploy funnai_frontend --network $NETWORK
+dfxvm install 0.29.2    # once per machine; it leaves your default version as it is
+dfx +0.29.2 deploy funnai_frontend --network $NETWORK
+
+# Expect the module hash 0x423f20ee...
+dfx canister --network $NETWORK info funnai_frontend
 
 # Verify: compare the live website with the release. Expect MATCH
 mkdir -p src/funnai_frontend/out
