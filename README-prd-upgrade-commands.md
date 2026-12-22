@@ -358,13 +358,13 @@ not finish itself is in this list:
 dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE getMainerTransferFailuresAdmin
 ```
 
-| `failureReason` starts with              | What to do                                                                                    |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `Refund to the buyer failed`             | The buyer is owed the amount in the text                                                      |
-| `Failed to send ICP to seller`           | The seller is owed the amount in the text                                                     |
-| `Unknown if the buyer paid`              | Look for the payment on the ledger; if it is there, the buyer is owed the price minus the fee |
-| `The purchase stopped halfway`           | Look on the ledger for the payment, a refund and the payout, and who owns the mAIner now      |
-| `revokeAdminRoleOnMainerCanister failed` | Nobody is owed ICP. The seller can still read the mAIner's admin queries                      |
+| `failureReason` starts with              | What to do                                                                                       |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `Refund to the buyer failed`             | The buyer is owed the amount in the text                                                         |
+| `Failed to send ICP to seller`           | The seller is owed the amount in the text                                                        |
+| `Unknown if the buyer paid`              | Look for the payment on the ledger; if it is there, the buyer is owed the price minus the fee    |
+| `The purchase stopped halfway`           | Look on the ledger for the payment, a refund and the payout, and who owns the mAIner now         |
+| `revokeAdminRoleOnMainerCanister failed` | Nobody is owed ICP. The seller, or the refunded buyer, can still read the mAIner's admin queries |
 
 Before you pay anyone, look for the transfer on the ledger, also when the text says `Unknown if sent`: it can
 have arrived although its answer was lost. A refund has the memo `refund <block of the payment>`, a payout
