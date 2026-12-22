@@ -377,15 +377,9 @@ another wallet:
 Entries stay in the list, also when they are settled: `resolveMainerTransferFailureAdmin` is a query, so it
 stores nothing.
 
-Entries that a GameState of release-24 or older recorded are still in the list, and mean something else. Their
-texts have no amount, and their transfers no memo: look for those by account, amount and time.
-
-| `failureReason` of an old entry                    | What to do                                                                    |
-| -------------------------------------------------- | ----------------------------------------------------------------------------- |
-| exactly `revokeAdminRoleOnMainerCanister failed`   | The seller was not paid: owed the price minus the protocol fee and ledger fee |
-| `Failed to send ICP to seller: ...`                | The same                                                                      |
-| `Error calculating seller's amount based on price` | The same                                                                      |
-| `refund to buyer failed...`                        | The buyer is owed the price minus the ledger fee                              |
+On prd the list was empty on 2026-12-22, before this version. On another network it can hold entries of release-24
+or older. Those mean something else: after `revokeAdminRoleOnMainerCanister failed`, without `for`, the seller was
+not paid. Their texts have no amount, and their transfers no memo.
 
 ## Cycles for dApps (buyCycles) in the GameState
 
