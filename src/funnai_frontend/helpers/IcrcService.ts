@@ -281,7 +281,12 @@ export class IcrcService {
       const lastsLongEnough =
         current.expiresAt === null || current.expiresAt > minExpiresAt;
 
-      if (lastsLongEnough && current.allowance >= totalAmount) {
+      // An approve overwrites the allowance, so an exact one also takes back a larger leftover
+      const isRightAmount = exactAmount
+        ? current.allowance === totalAmount
+        : current.allowance >= totalAmount;
+
+      if (lastsLongEnough && isRightAmount) {
         return current.allowance;
       }
 
