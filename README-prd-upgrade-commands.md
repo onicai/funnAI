@@ -258,6 +258,9 @@ dfx canister --network $NETWORK call   $SUBNET_0_1_GAMESTATE getPauseProtocolFla
 for m in $(cat $STATE_DIR/methods.txt); do dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE $m '()' > $STATE_DIR/after/$m.txt 2>&1; done
 diff -r $STATE_DIR/before $STATE_DIR/after && echo "STATE IDENTICAL"
 # -> If anything differs that the release didn't intend: roll back, see "Roll back the GameState".
+# -> On prd, getScoredChallengesAdmin and getSubmissionsAdmin fail before and after, because their answer is
+#    too large. Several lists, such as getAllMainerAgentsAdmin, getOpenSubmissionsAdmin and
+#    getCurrentChallengesAdmin, can come back in another order: compare their entries, not the order.
 # -> getAutoTopupAdmin: timerActive is false after the upgrade, because the timer does not survive it. If the
 #    timer ran during the pause, lastRunAt, running and log may differ too. That is expected; its interval and
 #    targets must not.
@@ -369,8 +372,9 @@ dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE togglePauseCyclesTopu
 
 A GameState timer checks the balance of every target canister at a fixed interval (6 hours on prd) and
 sends `topupCycles` from its own balance to each one below `thresholdCycles`. It skips a top-up that
-would take the GameState below its `PROTOCOL_CYCLES_BALANCE_BUFFER` (400 T) plus the cycles it still owes
-buyCycles buyers, and logs it as an error. A run that hangs for an hour on a call no longer blocks the next one.
+would take the GameState below its `PROTOCOL_CYCLES_BALANCE_BUFFER` plus the cycles it still owes
+buyCycles buyers, and logs it as an error. The buffer differs per network: read it with
+`getProtocolCyclesBalanceBuffer` (100 T on prd on 2026-12-22). A run that hangs for an hour on a call no longer blocks the next one.
 The GameState reads a balance with `canister_status`, so it must be a status viewer (or a controller)
 of each target. Status viewers survive upgrades and reinstalls of the target.
 
