@@ -258,8 +258,9 @@ dfx canister --network $NETWORK call   $SUBNET_0_1_GAMESTATE getPauseProtocolFla
 for m in $(cat $STATE_DIR/methods.txt); do dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE $m '()' > $STATE_DIR/after/$m.txt 2>&1; done
 diff -r $STATE_DIR/before $STATE_DIR/after && echo "STATE IDENTICAL"
 # -> If anything differs that the release didn't intend: roll back, see "Roll back the GameState".
-# -> getAutoTopupAdmin keeps running during the pause: if the auto top-up timer ran in between, its lastRunAt,
-#    running and log may differ. That is expected; its schedule and targets must not.
+# -> getAutoTopupAdmin: timerActive is false after the upgrade, because the timer does not survive it. If the
+#    timer ran during the pause, lastRunAt, running and log may differ too. That is expected; its interval and
+#    targets must not.
 
 # Clear orphaned marketplace reservations.
 #
@@ -371,8 +372,9 @@ buyCycles buyers, and logs it as an error. A run that hangs for an hour on a cal
 The GameState reads a balance with `canister_status`, so it must be a status viewer (or a controller)
 of each target. Status viewers survive upgrades and reinstalls of the target.
 
-Check after every GameState upgrade. The schedule and targets survive the upgrade, and the timer starts
-again by itself when the schedule is enabled.
+The targets, the interval and the log survive an upgrade; the timer does not. Start it again after every
+GameState upgrade, in [start timers of protocol canisters](#start-timers-of-protocol-canisters), and check it
+with the block below.
 
 ```bash
 # From the root of the funnAI main clone: a worktree has no .icp-identity
@@ -384,8 +386,8 @@ target_id() { grep "^$1=" scripts/canister_ids-$NETWORK.env | cut -d'"' -f2; }
 GS=$(target_id SUBNET_0_1_GAMESTATE)
 : ${GS:?no GameState in canister_ids-$NETWORK.env}
 
-# Expect enabled = true and the targets below. lastRunAt is in nanoseconds since the epoch; the restarted
-# timer runs one interval after the upgrade, so it can be up to two intervals old now.
+# Expect timerActive = true and the targets below. lastRunAt is in nanoseconds since the epoch; a restarted
+# timer first runs one interval after its start, so lastRunAt can be up to two intervals old then.
 # The log holds the last 200 top-ups and errors, newest first.
 dfx canister --network $NETWORK call $GS getAutoTopupAdmin --identity $IDENTITY
 ```
@@ -475,10 +477,12 @@ that step 1 did not take for that target: STOP and check it.
 dfx canister --network $NETWORK call $GS runAutoTopupAdmin --identity $IDENTITY
 ```
 
-Step 4: start the timer. Undo: the same call with `enabled = false`.
+Step 4: start the timer. The interval defaults to 6 hours (21,600 seconds); change it with
+`setAutoTopupIntervalAdmin`, at least 600 seconds. Undo: `stopAutoTopupTimerAdmin`.
 
 ```bash
-dfx canister --network $NETWORK call $GS setAutoTopupScheduleAdmin '(record { enabled = true; intervalSeconds = 21_600 : nat })' --identity $IDENTITY
+dfx canister --network $NETWORK call $GS startAutoTopupTimerAdmin --identity $IDENTITY
+# Expect timerActive = true and intervalSeconds = 21_600
 dfx canister --network $NETWORK call $GS getAutoTopupAdmin --identity $IDENTITY
 ```
 
@@ -1604,6 +1608,11 @@ In this order:
 dfx canister --network $NETWORK call $SUBNET_0_1_JUDGE         startTimerExecutionAdmin
 dfx canister --network $NETWORK call $SUBNET_0_1_SHARE_SERVICE startTimerExecutionAdmin
 dfx canister --network $NETWORK call $SUBNET_0_1_CHALLENGER    startTimerExecutionAdmin
+
+# The GameState's auto top-up timer, after a GameState upgrade. Expect timerActive = true.
+# Only once it is set up: see "Automatic top-ups from the GameState".
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE     startAutoTopupTimerAdmin
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE     getAutoTopupAdmin
 
 # If you changed the Challenger timer interval, note it is a stble var.
 # You will need to call setTimerActionRegularityInSecondsAdmin, as in:
