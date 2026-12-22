@@ -257,7 +257,7 @@ dfx canister --network $NETWORK call   $SUBNET_0_1_GAMESTATE getPauseProtocolFla
 # Compare the state with before the upgrade. Expect no differences.
 for m in $(cat $STATE_DIR/methods.txt); do dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE $m '()' > $STATE_DIR/after/$m.txt 2>&1; done
 diff -r $STATE_DIR/before $STATE_DIR/after && echo "STATE IDENTICAL"
-# -> An answer that says "is stopped" came from a node that had not seen the start yet: run that query again.
+# -> An answer that says "is stopped" came from a node that had not seen the start yet: run the loop and the diff again.
 # -> If anything differs that the release didn't intend: roll back, see "Roll back the GameState".
 # -> On prd, getScoredChallengesAdmin and getSubmissionsAdmin fail before and after, because their answer is
 #    too large. Several lists, such as getAllMainerAgentsAdmin, getOpenSubmissionsAdmin and
