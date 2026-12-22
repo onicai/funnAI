@@ -46,7 +46,7 @@ echo -n "MAINER_SHARE_AGENT_0001        = $MAINER_SHARE_AGENT_0001 - "; dfx cani
 | [Challenger](#upgrade-the-challenger)                                                        | No      | Stop its timer and wait until its running work is finished                              | No canister calls it                                                                                                                           |
 | [Treasury](#upgrade-the-treasury-canister)                                                   | No      | Check that the ICP to FUNNAI conversion is off                                          | ICP still arrives in its account while it is stopped; only a notification fails, and nothing uses the list that it fills                       |
 | [Api](#upgrade-the-api-canister)                                                             | No      | Avoid 00:00 UTC, when it computes the daily metric                                      | Only the website reads it                                                                                                                      |
-| [mAIners](#upgrade-the-mainers)                                                              | No      | Nothing                                                                                 | Each mAIner is offline only briefly and loses one answer at most                                                                               |
+| [mAIners](#upgrade-the-mainers)                                                              | No      | Close the marketplace, unless GameState is newer than release-25                        | Each mAIner is offline only briefly and loses one answer at most                                                                               |
 | [ArchiveChallenges](#upgrade-the-archivechallenges-canister)                                 | No      | Nothing                                                                                 | The GameState keeps the data and tries again                                                                                                   |
 | [ckSigner](#upgrade-the-cksigner-canister)                                                   | No      | Nothing                                                                                 | Nothing in funnAI calls it; outside users may have to retry                                                                                    |
 | [Backend](#upgrade-the-funnai_backend)                                                       | No      | Nothing                                                                                 | It holds only login logs, chat settings and top-up records                                                                                     |
@@ -841,6 +841,7 @@ dfx canister --network $NETWORK call $SUBNET_0_1_SHARE_SERVICE add_llm_canister 
 
 # register all the ShareAgent mAIners, by upgrading them via GameState > mAInerCreator
 # -> This will take care of all proper registrations
+# Close the marketplace first: see "Upgrade the mAIners"
 MAINER=...
 # snapshot
 dfx canister --network $NETWORK stop $MAINER
@@ -2362,6 +2363,12 @@ If you want to do it all manually, follow these steps:
 ```
 
 # Upgrade the mAIners
+
+> 🚨 **Close the marketplace before every upgrade or reinstall of mAIners**, as long as the GameState runs
+> release-25 or older: close it and wait as in step 2 of
+> [Close the sale of new mAIners and the marketplace](#close-the-sale-of-new-mainers-and-the-marketplace).
+> Open it again only when every mAIner of the round is `#Running` again in the GameState. This also holds for
+> `upgradeMainerControllerAdmin` and `reinstallMainerControllerAdmin`.
 
 > 🚨 **`upgrade_mainers.sh` cannot upgrade the ShareAgents on prd.** They have the mAInerCreator as
 > their sole controller, so `dfx canister stop` and `snapshot create` fail with a bare
