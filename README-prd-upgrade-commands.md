@@ -2366,16 +2366,19 @@ If you want to do it all manually, follow these steps:
 # Upgrade the mAIners
 
 > 🚨 **Close the marketplace before every upgrade or reinstall of mAIners**, also when you call
-> `upgradeMainerControllerAdmin` or `reinstallMainerControllerAdmin` yourself: close it and wait as in step 2 of
-> [Close the sale of new mAIners and the marketplace](#close-the-sale-of-new-mainers-and-the-marketplace).
-> With a GameState of release-25 or older this is required. With a newer one, a purchase during the round can
-> still fail, and the buyer then pays two ledger fees.
+> `upgradeMainerControllerAdmin` or `reinstallMainerControllerAdmin` yourself. With a GameState of release-25 or
+> older this is required. With a newer one, a purchase during the round can still fail, and the buyer then pays
+> two ledger fees.
 >
-> Before you open it again, stop and start the mAInerCreator (`$SUBNET_0_1_MAINER_CREATOR`). It only stops once
-> every upgrade it started has ended, also one that was sent twice after a timeout. If the stop times out, one is
-> still running: repeat the stop. `#Running` in the GameState does not prove that. A mAIner that keeps the status
-> "Controller Upgrade in Progress" or "Controller Reinstall in Progress" after that has failed and may not be
-> mining: repeat the same operation, with the marketplace still closed.
+> 1. [Close the sale of new mAIners and the marketplace](#close-the-sale-of-new-mainers-and-the-marketplace), both
+>    steps.
+> 2. Upgrade or reinstall the mAIners.
+> 3. Wait 5 minutes after the last call, so that a call that timed out has also reached the mAInerCreator.
+> 4. Stop and start the mAInerCreator (`$SUBNET_0_1_MAINER_CREATOR`). It only stops once every upgrade it started
+>    has ended. If the stop times out, one is still running: repeat the stop.
+> 5. Check the status of the mAIners in the GameState. "Controller Upgrade in Progress" or "Controller Reinstall in
+>    Progress" now means that it failed, and the mAIner may not be mining: repeat that operation, then steps 3 to 5.
+> 6. Open again what was open before.
 
 > 🚨 **`upgrade_mainers.sh` cannot upgrade the ShareAgents on prd.** They have the mAInerCreator as
 > their sole controller, so `dfx canister stop` and `snapshot create` fail with a bare
