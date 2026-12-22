@@ -419,7 +419,8 @@
   }
 
   async function handlePaymentModalClose() {
-    // Closing before confirm means no reservation was made — don't reload the grid.
+    // The grid does not refresh while the modal is open, so a price or listing can be stale now.
+    refreshMarketplaceListings();
     showPaymentModal = false;
     isBuyingMainer = false;
     buyProcessStep = 'idle';

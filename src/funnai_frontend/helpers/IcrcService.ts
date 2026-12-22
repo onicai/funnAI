@@ -254,6 +254,7 @@ export class IcrcService {
     token: FE.Token,
     payAmount: bigint,
     spender: string = backendCanisterId,
+    exactAmount: boolean = false,
   ): Promise<bigint | null> {
     if (!token?.canister_id) {
       throw new Error("Invalid token: missing canister_id");
@@ -280,7 +281,12 @@ export class IcrcService {
       const lastsLongEnough =
         current.expiresAt === null || current.expiresAt > minExpiresAt;
 
-      if (lastsLongEnough && current.allowance >= totalAmount) {
+      // An approve overwrites the allowance, so an exact one also takes back a larger leftover
+      const isRightAmount = exactAmount
+        ? current.allowance === totalAmount
+        : current.allowance >= totalAmount;
+
+      if (lastsLongEnough && isRightAmount) {
         return current.allowance;
       }
 
@@ -289,9 +295,11 @@ export class IcrcService {
         memo: [],
         from_subaccount: [],
         created_at_time: [],
-        amount: token?.metrics?.total_supply
-          ? BigInt(token.metrics.total_supply.toString().replace("_", ""))
-          : totalAmount * 10n,
+        amount: exactAmount
+          ? totalAmount
+          : token?.metrics?.total_supply
+            ? BigInt(token.metrics.total_supply.toString().replace("_", ""))
+            : totalAmount * 10n,
         expected_allowance: [],
         expires_at: [expiresAt],
         spender: {

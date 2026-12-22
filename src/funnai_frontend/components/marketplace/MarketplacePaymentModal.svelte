@@ -18,6 +18,7 @@
   // ICP Token configuration
   const ICP_LEDGER_CANISTER_ID = "ryjl3-tyaaa-aaaaa-aaaba-cai";
   const ICP_FEE = BigInt(10_000); // 0.0001 ICP
+  const PURCHASE_FEES = ICP_FEE * 2n; // the approval and the transfer
   const ICP_DECIMALS = 8;
   
   // ICP token object for IcrcService (type assertion since we only need subset of FE.Token)
@@ -48,7 +49,7 @@
   // Price from listing (in e8s)
   $: priceE8s = listing ? BigInt(listing.priceE8S) : BigInt(0);
   $: priceICP = Number(priceE8s) / 100_000_000;
-  $: totalWithFee = priceE8s + ICP_FEE;
+  $: totalWithFee = priceE8s + PURCHASE_FEES;
   $: totalICPWithFee = Number(totalWithFee) / 100_000_000;
   
   // Validation
@@ -153,6 +154,7 @@
     
     isProcessing = true;
     errorMessage = "";
+    const confirmedPriceE8s = priceE8s;
     
     try {
       // STEP 1: Pre-check for existing reservations
@@ -180,6 +182,19 @@
         throw new Error(reserveResult.error || 'Failed to reserve mAIner');
       }
       
+      // The seller can change the price until the reservation, and the GameState charges the reserved price
+      const reservedPriceE8s = BigInt(reserveResult.listing.priceE8S);
+      if (reservedPriceE8s !== confirmedPriceE8s) {
+        const cancelResult = await MarketplaceService.cancelReservation(listing.mainerId);
+        throw new Error(
+          `The price of this mAIner changed from ${formatICP(confirmedPriceE8s)} to ${formatICP(reservedPriceE8s)} ICP. ` +
+          'You have not been charged. ' +
+          (cancelResult.success
+            ? 'Close this window to see the current listings.'
+            : 'It stays reserved for you for up to 2 minutes; you can buy again after that.')
+        );
+      }
+      
       // Store reserved listing info and start timer
       reservedListingInfo = {
         ...reserveResult.listing,
@@ -199,8 +214,9 @@
       
       const approveResult = await IcrcService.checkAndRequestIcrc2Allowances(
         ICP_TOKEN,
-        priceE8s,
-        canisterIds.gameStateCanisterId
+        confirmedPriceE8s,
+        canisterIds.gameStateCanisterId,
+        true
       );
       
       if (approveResult === null) {
@@ -494,8 +510,8 @@
             <span class="font-semibold text-white">{priceICP.toFixed(8)} ICP</span>
           </div>
           <div class="flex justify-between text-sm">
-            <span class="text-gray-400">Network Fee:</span>
-            <span class="font-semibold text-white">{formatICP(ICP_FEE)} ICP</span>
+            <span class="text-gray-400">Network Fees:</span>
+            <span class="font-semibold text-white">{formatICP(PURCHASE_FEES)} ICP</span>
           </div>
           <div class="border-t border-white/10 pt-2 flex justify-between">
             <span class="font-semibold text-white">Total:</span>
