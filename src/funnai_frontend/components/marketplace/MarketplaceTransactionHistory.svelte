@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import { store } from "../../stores/store";
   import { MarketplaceService, type MarketplaceTransaction } from "../../helpers/marketplaceService";
+  import { formatIcp, sellerAmounts } from "../../helpers/config/marketplaceFees";
   import { History, ArrowDownLeft, ArrowUpRight, Clock, ExternalLink } from "@lucide/svelte";
 
   // State
@@ -22,13 +22,9 @@
       ? purchases.map(t => ({ ...t, type: 'purchase' as const }))
       : sales.map(t => ({ ...t, type: 'sale' as const }));
 
-  onMount(() => {
-    if (isAuthed) {
-      loadTransactionHistory();
-    }
-  });
-
-  $: if (isAuthed) {
+  // isAuthed is set before the session is restored
+  $: principalKey = $store.principal?.toString() ?? "";
+  $: if (isAuthed && principalKey) {
     loadTransactionHistory();
   }
 
@@ -206,8 +202,13 @@
             <!-- Price -->
             <div class="text-right">
               <div class="font-semibold text-lg {transaction.type === 'purchase' ? 'text-red-400' : 'text-emerald-400'}">
-                {transaction.type === 'purchase' ? '-' : '+'}{formatPrice(transaction.priceICP)} ICP
+                {transaction.type === 'purchase' ? `-${formatPrice(transaction.priceICP)}` : `+${formatIcp(sellerAmounts(transaction.priceICP).received)}`} ICP
               </div>
+              {#if transaction.type === 'sale'}
+                <div class="text-xs text-gray-500">
+                  Price {formatIcp(transaction.priceICP)}, fees {formatIcp(sellerAmounts(transaction.priceICP).protocolFee + sellerAmounts(transaction.priceICP).networkFee)}
+                </div>
+              {/if}
             </div>
           </div>
         {/each}
@@ -231,7 +232,7 @@
             </div>
             <div class="text-center p-3 bg-agent-purple/10 border border-agent-purple/20 rounded-xl">
               <p class="text-2xl font-semibold text-agent-purple">
-                {(sales.reduce((sum, s) => sum + s.priceICP, 0) - purchases.reduce((sum, p) => sum + p.priceICP, 0)).toFixed(2)}
+                {(sales.reduce((sum, s) => sum + sellerAmounts(s.priceICP).received, 0) - purchases.reduce((sum, p) => sum + p.priceICP, 0)).toFixed(2)}
               </p>
               <p class="text-xs text-gray-500">Net ICP</p>
             </div>

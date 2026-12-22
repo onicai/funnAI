@@ -86,6 +86,9 @@ dfx canister --network $NETWORK call game_state_canister getCyclesFlowAdmin | gr
 
 # set the values, which will trigger a recalculation
 dfx canister --network $NETWORK call game_state_canister setCyclesFlowAdmin '( record { dailySubmissionsAllShare = opt (4752 : nat);})'
+
+# protocolOperationFeesCut is also the marketplace's fee. The website shows it to sellers from its own constant,
+# PROTOCOL_FEE_PERCENT in src/funnai_frontend/helpers/config/marketplaceFees.ts: change both, and deploy the website.
 ```
 
 # mAIner burn rates

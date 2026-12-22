@@ -26,7 +26,7 @@ const marketplaceDisabledError = () => ({
 // The GameState answers Unauthorized for a mAIner that is reserved, being sold or already sold
 function listingErrorText(action: string, err: any): string {
   return 'Unauthorized' in err
-    ? 'A buyer may have reserved or bought this mAIner. Check again in 2 minutes.'
+    ? `${action} refused: a buyer may have reserved or bought this mAIner. If the buyer does not pay, it is for sale again at the same price. Reload the page in 2 minutes and check your listings.`
     : `${action} failed: ${JSON.stringify(err)}`;
 }
 

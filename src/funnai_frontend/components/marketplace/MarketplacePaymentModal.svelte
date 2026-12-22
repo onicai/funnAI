@@ -90,17 +90,15 @@
   }
   
   onMount(() => {
-    if (isOpen && listing) {
-      loadBalance();
-    }
-    
     return () => {
       stopReservationTimer();
     };
   });
   
+  $: principalKey = $store.principal?.toString() ?? "";
+  
   $: if (isOpen && listing) {
-    loadBalance();
+    isLoadingBalance = true;
     errorMessage = "";
     currentStep = 'confirm';
     reservationActive = false;
@@ -111,6 +109,11 @@
     // confirm content during the fade-out after success/error.
     stopReservationTimer();
     isProcessing = false;
+  }
+  
+  // The window can open before the session is restored: the balance follows once the principal is known
+  $: if (isOpen && listing && principalKey) {
+    loadBalance();
   }
   
   function formatTime(seconds: number): string {

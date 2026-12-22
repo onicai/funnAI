@@ -947,8 +947,9 @@
   // Track which mAIners have health checks running to prevent duplicate starts
   let healthChecksStarted = new Set();
 
-  // Reload marketplace listings when authentication changes
-  $: if (isAuthenticated !== undefined) {
+  // Reload marketplace listings when the user changes. isAuthed is set before the session is restored
+  $: listingsUserKey = isAuthenticated ? $store.principal?.toString() ?? "" : "";
+  $: if (listingsUserKey !== undefined) {
     loadMarketplaceListings();
   }
 
