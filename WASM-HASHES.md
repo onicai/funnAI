@@ -8,7 +8,7 @@ hash. No special rights are needed.
 commits below (verified 2026-10-05).** The 9 LLM canisters were upgraded to
 llama_cpp_canister v0.23.0 on 2026-11-25. Their hash is the one the v0.23.0 release build
 produced; nobody has rebuilt it independently yet. The Treasury was upgraded to PoAIW
-`release-22` on 2026-12-21, and the GameState to `release-24` on 2026-12-22, each with the wasm
+`release-22` on 2026-12-21, and the GameState to `release-25` on 2026-12-22, each with the wasm
 that CI built for the release. The website runs the files of funnAI `release-2` since 2026-12-22.
 
 ## Verify with your AI agent
@@ -43,7 +43,7 @@ Every deploy updates these tables: `release` is the release that holds the deplo
 
 | canister                | canister-id                   | source                    | release                      | deployed   | module hash                                                      |
 | ----------------------- | ----------------------------- | ------------------------- | ---------------------------- | ---------- | ---------------------------------------------------------------- |
-| GameState               | `r5m5y-diaaa-aaaaa-qanaa-cai` | PoAIW `598f83e` (A)       | release-24                   | 2026-12-22 | a4c163969f36569babd6f6cfd6c84e8fa6ed6ab2b8f793d94e92d8d4e082fba7 |
+| GameState               | `r5m5y-diaaa-aaaaa-qanaa-cai` | PoAIW `c9bac46` (A)       | release-25                   | 2026-12-22 | de1706b826299beafaf31656b7b06070d0bd3ecab1a83f07b1b27aa7f851071c |
 | Challenger              | `rtoqq-yyaaa-aaaaa-qanba-cai` | PoAIW `c69ed39` (A)       | release-20                   | unknown    | 47f386b76144ef1a0fccd20608c099de7c83480a9a7e87a8ae1fa64b10f97db1 |
 | Judge                   | `qmgdh-3aaaa-aaaaa-qanfq-cai` | PoAIW `c69ed39` (A)       | release-20                   | unknown    | 24ade07da97f8e6026c15b150f81e6486360025fc846cf2eefa74bb195f7edd6 |
 | mAInerCreator           | `r2n3m-oqaaa-aaaaa-qanaq-cai` | PoAIW `c69ed39` (A)       | release-20                   | 2026-08-25 | 6441d67f73af48d06e06106db1ce6f23eaf7d7c7782f352accead7a9a622d52d |
@@ -87,7 +87,7 @@ Source repositories:
 | repo                                         | commit                                     |
 | -------------------------------------------- | ------------------------------------------ |
 | https://github.com/onicai/PoAIW              | `c69ed39e370529ff3348f00b53d0ce6a542e0ced` |
-| https://github.com/onicai/PoAIW (GameState)  | `598f83e97122142db3b908821729a3ad03ef6948` |
+| https://github.com/onicai/PoAIW (GameState)  | `c9bac46d41374c11775f700f6300acf1c1e85095` |
 | https://github.com/onicai/PoAIW (Treasury)   | `a493db163a16f689c98d007d44b80a9fefcb290f` |
 | https://github.com/onicai/funnAI             | `274e9123d5e533f85c215b0b0f4e5dc5cc3b283c` |
 | https://github.com/onicai/llama_cpp_canister | tag `v0.23.0` (`7d3d580`)                  |
@@ -124,7 +124,7 @@ make docker-build-base      # once; the shared toolchain image
 make docker-verify-wasm VERIFY_NETWORK=prd   # builds, reads the deployed hash, prints MATCH / MISMATCH
 ```
 
-GameState is built from `598f83e` (release-24, stricter payment checks): `git checkout 598f83e` before
+GameState is built from `c9bac46` (release-25, safer marketplace purchases): `git checkout c9bac46` before
 `cd src/GameState`. Its hash is the one CI built for the release; nobody has rebuilt it independently yet.
 
 The Treasury is built from `a493db1` (release-22, liquidity endpoints): `git checkout a493db1` before
