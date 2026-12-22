@@ -59,7 +59,6 @@
   // Refresh Sell-tab "My Listings" after list/cancel
   let activeListingsRefreshKey = 0;
 
-  let hasRunCleanup = false;
   let isCleaningReservation = false;
   let reservationRefreshKey = 0; // Key to force re-check of reservation banner
   let staleReservation: { address: string } | null = null;
@@ -73,62 +72,6 @@
     }
     initialize();
   });
-
-  // Reactive: Clean up stale reservations when user becomes authenticated
-  $: if (MARKETPLACE_ENABLED && $store.isAuthed && !hasRunCleanup && !isCleaningReservation) {
-    console.log('🔄 Auth state changed, running cleanup check...');
-    clearStaleReservationsOnAuth();
-  }
-
-  async function clearStaleReservationsOnAuth() {
-    if (isCleaningReservation) {
-      console.log('⚠️ Cleanup already in progress, skipping');
-      return;
-    }
-    
-    isCleaningReservation = true;
-    hasRunCleanup = true;
-    
-    try {
-      console.log('🔍 Checking for stale reservations on auth...');
-      const cleanupResult = await MarketplaceService.clearStaleReservation();
-      
-      if (cleanupResult.hadReservation && !cleanupResult.success) {
-        toastStore.warning('A previous reservation or purchase is still open. Check your mAIners in a few minutes before you buy again.', 8000);
-        reservationRefreshKey++;
-      } else if (cleanupResult.hadReservation) {
-        console.log('✅ Cleared stale reservation after auth');
-        toastStore.success('Cleared stale reservation - marketplace is ready!', 4000);
-        
-        // Wait for backend to fully process
-        await new Promise(resolve => setTimeout(resolve, 500));
-        
-        // Verify cleanup worked
-        const verifyResult = await MarketplaceService.getUserReservation();
-        console.log('🔍 Verification after auth cleanup:', verifyResult);
-        
-        if (verifyResult.reservation) {
-          console.error('❌ Verification failed - reservation still exists!');
-          toastStore.error('Failed to clear reservation. Please wait 2 minutes or contact support.', 8000);
-        } else {
-          console.log('✅ Verification passed - no reservation exists');
-        }
-        
-        // Refresh listings and banner
-        refreshMarketplaceListings();
-        reservationRefreshKey++;
-      } else {
-        console.log('✅ No stale reservations found on auth');
-        // Still refresh the banner in case there was a race condition
-        reservationRefreshKey++;
-      }
-    } catch (error) {
-      console.error('❌ Error during cleanup:', error);
-      toastStore.error('Error clearing reservation: ' + error.message, 6000);
-    } finally {
-      isCleaningReservation = false;
-    }
-  }
 
   // Manual cleanup function (for button)
   async function manualClearReservation() {
@@ -199,7 +142,6 @@
     } else {
       userListedMainerAddresses = [];
       staleReservation = null;
-      hasRunCleanup = false; // Reset cleanup flag when user logs out
     }
   }
 
@@ -237,8 +179,6 @@
     isLoading = true;
 
     try {
-      // Don't await reservation cleanup here — it can stall first paint for a long time.
-      // The reactive auth cleanup above handles that in the background.
       await Promise.all([loadMarketplaceStats(), loadUserListings()]);
     } catch (error) {
       console.error("Error initializing marketplace:", error);
@@ -339,6 +279,10 @@
         activeListingsRefreshKey++;
         refreshMarketplaceListings();
       } else {
+        // An attempt without an answer can have listed the mAIner
+        await loadUserListings();
+        activeListingsRefreshKey++;
+        refreshMarketplaceListings();
         throw new Error(`Failed to list all mAIners. ${errors.join('; ')}`);
       }
     } catch (error) {

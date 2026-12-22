@@ -13,6 +13,7 @@
   import { createAnonymousActorHelper } from "../../helpers/utils/actorUtils";
   import { MIN_AMOUNT, MAX_AMOUNT, CELEBRATION_DURATION, CELEBRATION_ENABLED } from "../../helpers/config/topUpConfig";
   import { getIsProtocolActive } from "../../helpers/gameState";
+  import { assertStillOwnsMainer } from "../../helpers/bulkMainerTopUp";
   import { mainerHealthService } from "../../helpers/mainerHealthService";
   import ICPSwapService, { type SwapArgs, type DepositAndSwapArgs } from "../../helpers/icpswapService";
   import { WalletDataService } from "../../helpers/WalletDataService";
@@ -604,6 +605,8 @@
         }
         throw new Error("Invalid amount");
       };
+
+      await assertStillOwnsMainer(canisterId);
 
       let result;
       if (selectedTokenSymbol !== 'FUNNAI' && selectedTokenSymbol !== 'ICP') {
