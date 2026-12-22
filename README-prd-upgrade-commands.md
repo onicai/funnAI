@@ -261,6 +261,8 @@ diff -r $STATE_DIR/before $STATE_DIR/after && echo "STATE IDENTICAL"
 # -> getAutoTopupAdmin: timerActive is false after the upgrade, because the timer does not survive it. If the
 #    timer ran during the pause, lastRunAt, running and log may differ too. That is expected; its interval and
 #    targets must not.
+# -> The upgrade stopped the auto top-up timer. Start it again with the other timers, after the pause:
+#    see "start timers of protocol canisters".
 
 # Clear orphaned marketplace reservations.
 #
