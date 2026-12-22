@@ -23,6 +23,13 @@ const marketplaceDisabledError = () => ({
   error: MARKETPLACE_DISABLED_MESSAGE,
 });
 
+// The GameState answers Unauthorized for a mAIner that is reserved, being sold or already sold
+function listingErrorText(action: string, err: any): string {
+  return 'Unauthorized' in err
+    ? 'A buyer may have reserved or bought this mAIner. Check again in 2 minutes.'
+    : `${action} failed: ${JSON.stringify(err)}`;
+}
+
 export class MarketplaceService {
   /**
    * List a mAIner for sale on the marketplace
@@ -134,7 +141,7 @@ export class MarketplaceService {
           transactionId: firstResult.Ok
         };
       } else if ('Err' in firstResult) {
-        throw new Error(`Listing failed: ${JSON.stringify(firstResult.Err)}`);
+        throw new Error(listingErrorText('Listing', firstResult.Err));
       } else {
         throw new Error('Unknown response format');
       }
@@ -292,7 +299,7 @@ export class MarketplaceService {
           transactionId: firstResult.Ok
         };
       } else if ('Err' in firstResult) {
-        throw new Error(`Cancel failed: ${JSON.stringify(firstResult.Err)}`);
+        throw new Error(listingErrorText('Cancel', firstResult.Err));
       } else {
         throw new Error('Unknown response format');
       }

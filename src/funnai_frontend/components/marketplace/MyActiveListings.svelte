@@ -22,7 +22,7 @@
   let cancelingListingId: string | null = null;
   let lastLoadKey = "";
 
-  $: loadKey = `${$store.isAuthed ? "1" : "0"}:${refreshKey}`;
+  $: loadKey = `${$store.isAuthed ? $store.principal?.toString() ?? "" : ""}:${refreshKey}`;
   $: if (loadKey !== lastLoadKey) {
     lastLoadKey = loadKey;
     if ($store.isAuthed) {

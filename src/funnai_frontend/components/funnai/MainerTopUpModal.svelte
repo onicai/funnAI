@@ -650,6 +650,7 @@
           };
           console.log("ICP Balance: ", icpBalance);
           
+          await assertStillOwnsMainer(canisterId, "Your tokens were swapped to ICP, which is in your wallet.");
           result = await IcrcService.transfer(
             icpToken,
             protocolAddress,  // Use protocol address from token_helpers

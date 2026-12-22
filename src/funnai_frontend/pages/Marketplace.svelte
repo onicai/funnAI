@@ -133,7 +133,8 @@
   }
 
   // Reload user listings / stats when auth actually changes — not on every store write
-  $: authListingsKey = $store.isAuthed ? "1" : "0";
+  // isAuthed is set before the session is restored, so the keys use the principal
+  $: authListingsKey = $store.isAuthed ? $store.principal?.toString() ?? "" : "";
   $: if (authListingsKey !== lastAuthListingsKey) {
     lastAuthListingsKey = authListingsKey;
     if ($store.isAuthed) {
@@ -156,14 +157,14 @@
   }
 
   let lastSellRefreshKey = "";
-  $: sellRefreshKey = `${activeTab}:${$store.isAuthed ? "1" : "0"}`;
+  $: sellRefreshKey = `${activeTab}:${authListingsKey}`;
   $: if (activeTab === 'sell' && $store.isAuthed && sellRefreshKey !== lastSellRefreshKey) {
     lastSellRefreshKey = sellRefreshKey;
     loadUserListings();
     store.loadUserMainerCanisters();
   }
 
-  $: reservationCheckKey = `${$store.isAuthed ? "1" : "0"}:${reservationRefreshKey}`;
+  $: reservationCheckKey = `${authListingsKey}:${reservationRefreshKey}`;
   $: if (MARKETPLACE_ENABLED && reservationCheckKey !== lastReservationCheckKey) {
     lastReservationCheckKey = reservationCheckKey;
     refreshReservationBanner();
@@ -283,11 +284,11 @@
         await loadUserListings();
         activeListingsRefreshKey++;
         refreshMarketplaceListings();
-        throw new Error(`Failed to list all mAIners. ${errors.join('; ')}`);
+        throw new Error(errors.join('; '));
       }
     } catch (error) {
       console.error("Error listing mAIners:", error);
-      toastStore.error(`Failed to list mAIners: ${error.message || 'Unknown error'}`, 8000);
+      toastStore.error(`Listing not confirmed: ${error.message || 'Unknown error'}`, 8000);
       throw error;
     }
   }
@@ -399,6 +400,9 @@
         activeListingsRefreshKey++;
         refreshMarketplaceListings();
       } else {
+        await loadUserListings();
+        activeListingsRefreshKey++;
+        refreshMarketplaceListings();
         throw new Error(result.error || 'Failed to cancel listing');
       }
     } catch (error) {

@@ -105,10 +105,10 @@ export function estimateCyclesFromIcp(
 }
 
 // The GameState credits only the owner, and the page can still show a mAIner that was just sold
-export async function assertStillOwnsMainer(address: string) {
+export async function assertStillOwnsMainer(address: string, consequence = "Nothing was paid.") {
   const result = await storeState.gameStateCanisterActor.getMainerAgentCanisterInfo({ address });
   if (!("Ok" in result) || result.Ok.ownedBy.toString() !== storeState.principal?.toString()) {
-    throw new Error("You no longer own this mAIner. Nothing was paid. Reload the page to see your current mAIners.");
+    throw new Error(`You no longer own this mAIner. ${consequence} Reload the page to see your current mAIners.`);
   }
 }
 
