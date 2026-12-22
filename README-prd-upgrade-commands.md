@@ -2371,9 +2371,11 @@ If you want to do it all manually, follow these steps:
 > With a GameState of release-25 or older this is required. With a newer one, a purchase during the round can
 > still fail, and the buyer then pays two ledger fees.
 >
-> Open it again only when the log of the mAInerCreator shows that every upgrade it started has ended. A call that
-> was sent again after a timeout starts a second one, so `#Running` in the GameState is not enough. A mAIner whose
-> upgrade failed keeps the status "in Progress": upgrade it again, or leave it once the log shows that it ended.
+> Before you open it again, stop and start the mAInerCreator (`$SUBNET_0_1_MAINER_CREATOR`). It only stops once
+> every upgrade it started has ended, also one that was sent twice after a timeout. If the stop times out, one is
+> still running: repeat the stop. `#Running` in the GameState does not prove that. A mAIner that keeps the status
+> "Controller Upgrade in Progress" or "Controller Reinstall in Progress" after that has failed and may not be
+> mining: repeat the same operation, with the marketplace still closed.
 
 > 🚨 **`upgrade_mainers.sh` cannot upgrade the ShareAgents on prd.** They have the mAInerCreator as
 > their sole controller, so `dfx canister stop` and `snapshot create` fail with a bare
