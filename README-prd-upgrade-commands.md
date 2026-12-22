@@ -358,19 +358,34 @@ not finish itself is in this list:
 dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE getMainerTransferFailuresAdmin
 ```
 
-| `failureReason` starts with              | What to do                                                                                       |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `Refund to the buyer failed`             | The buyer is owed the amount in the text                                                         |
-| `Failed to send ICP to seller`           | The seller is owed the amount in the text                                                        |
-| `Unknown if the buyer paid`              | Look for the payment on the ledger; if it is there, the buyer is owed the price minus the fee    |
-| `The purchase stopped halfway`           | Look on the ledger for the payment, a refund and the payout, and who owns the mAIner now         |
-| `revokeAdminRoleOnMainerCanister failed` | Nobody is owed ICP. The seller, or the refunded buyer, can still read the mAIner's admin queries |
+| `failureReason` starts with                  | What to do                                                                                       |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `Refund to the buyer failed`                 | The buyer is owed the amount in the text                                                         |
+| `Failed to send ICP to seller`               | The seller is owed the amount in the text                                                        |
+| `Unknown if the buyer paid`                  | Look for the payment on the ledger; if it is there, the buyer is owed the price minus the fee    |
+| `The purchase stopped halfway`               | Look on the ledger for the payment, a refund and the payout, and who owns the mAIner now         |
+| `revokeAdminRoleOnMainerCanister failed for` | Nobody is owed ICP. The seller, or the refunded buyer, can still read the mAIner's admin queries |
 
-Before you pay anyone, look for the transfer on the ledger, also when the text says `Unknown if sent`: it can
-have arrived although its answer was lost. A refund has the memo `refund <block of the payment>`, a payout
-`sale <block of the payment>`, and a payment the address of the mAIner. The GameState has no method that sends
-this ICP later, so a person pays it from another wallet. Entries stay in the list: `resolveMainerTransferFailureAdmin`
-is a query, so it stores nothing.
+A refund has the memo `refund <block of the payment>`, a payout `sale <block of the payment>`, and a payment
+the address of the mAIner. The GameState has no method that sends this ICP later, so a person pays it from
+another wallet:
+
+1. Look on the ledger for a transfer to the receiver with that memo, from any sender, also when the text says
+   `Unknown if sent`: it can have arrived although its answer was lost. If it is there, nobody is owed anything.
+2. Otherwise pay with `icrc1_transfer` and the same memo. The next person who does step 1 then finds it.
+
+Entries stay in the list, also when they are settled: `resolveMainerTransferFailureAdmin` is a query, so it
+stores nothing.
+
+Entries that a GameState of release-24 or older recorded are still in the list, and mean something else. Their
+texts have no amount, and their transfers no memo: look for those by account, amount and time.
+
+| `failureReason` of an old entry                    | What to do                                                                    |
+| -------------------------------------------------- | ----------------------------------------------------------------------------- |
+| exactly `revokeAdminRoleOnMainerCanister failed`   | The seller was not paid: owed the price minus the protocol fee and ledger fee |
+| `Failed to send ICP to seller: ...`                | The same                                                                      |
+| `Error calculating seller's amount based on price` | The same                                                                      |
+| `refund to buyer failed...`                        | The buyer is owed the price minus the ledger fee                              |
 
 ## Cycles for dApps (buyCycles) in the GameState
 
