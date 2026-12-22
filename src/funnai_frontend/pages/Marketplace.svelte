@@ -93,7 +93,10 @@
       console.log('🔍 Checking for stale reservations on auth...');
       const cleanupResult = await MarketplaceService.clearStaleReservation();
       
-      if (cleanupResult.hadReservation) {
+      if (cleanupResult.hadReservation && !cleanupResult.success) {
+        toastStore.warning('A previous reservation or purchase is still open. Check your mAIners in a few minutes before you buy again.', 8000);
+        reservationRefreshKey++;
+      } else if (cleanupResult.hadReservation) {
         console.log('✅ Cleared stale reservation after auth');
         toastStore.success('Cleared stale reservation - marketplace is ready!', 4000);
         

@@ -525,7 +525,16 @@ export class MarketplaceService {
         to: $store.principal.toString()
       });
       
-      const result = await $store.gameStateCanisterActor.icrc37_transfer_from(transferArgs);
+      let result;
+      try {
+        result = await $store.gameStateCanisterActor.icrc37_transfer_from(transferArgs);
+      } catch (error) {
+        console.error('No answer to the purchase call:', error);
+        return {
+          success: false,
+          error: 'No answer was received, so this purchase may have gone through. Check your mAIners and your ICP balance before you buy again.'
+        };
+      }
       
       console.log('Complete purchase result:', result);
       
