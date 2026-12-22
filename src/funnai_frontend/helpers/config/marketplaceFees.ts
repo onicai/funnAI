@@ -1,4 +1,5 @@
-// GameState setting protocolOperationFeesCut, which no public query returns: change it here too when it changes there
+// GameState setting protocolOperationFeesCut: change it here too when it changes there.
+// The query quoteCycles returns it as feePercent, but src/declarations does not have that query yet.
 export const PROTOCOL_FEE_PERCENT = 10;
 
 const ICP_LEDGER_FEE_E8S = 10_000;

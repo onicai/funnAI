@@ -54,7 +54,7 @@
   
   // Validation
   $: hasInsufficientBalance = balance < totalWithFee;
-  $: canSubmit = !isProcessing && !hasInsufficientBalance && balance > BigInt(0) && listing !== null;
+  $: canSubmit = !isProcessing && !isLoadingBalance && !hasInsufficientBalance && balance > BigInt(0) && listing !== null;
   
   function startReservationTimer() {
     reservationStartTime = Date.now();
