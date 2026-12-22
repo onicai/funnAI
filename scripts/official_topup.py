@@ -26,9 +26,9 @@ WHY THIS EXISTS
     No penalty, and the mAIner is credited for what was actually paid.
 
 TWO IDENTITIES, ON PURPOSE
-    GameState's verifyIncomingPayment binds the payment to the TARGET mAIner via the
-    memo. It never compares the payer against msg.caller. So the ICP transfer and the
-    redeem call may be made by different identities:
+    For topUpCyclesForAnyMainerAgent, GameState binds the payment to the TARGET mAIner
+    via the memo and does not compare the payer against msg.caller. So the ICP transfer
+    and the redeem call may be made by different identities:
 
       - transfer: a dedicated identity whose PEM this script reads (icp-py-core needs
         the raw key). Keep only a small balance on it - it is a hot key.
