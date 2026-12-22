@@ -258,6 +258,11 @@ dfx canister --network $NETWORK call   $SUBNET_0_1_GAMESTATE getPauseProtocolFla
 for m in $(cat $STATE_DIR/methods.txt); do dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE $m '()' > $STATE_DIR/after/$m.txt 2>&1; done
 diff -r $STATE_DIR/before $STATE_DIR/after && echo "STATE IDENTICAL"
 # -> If anything differs that the release didn't intend: roll back, see "Roll back the GameState".
+# -> getAutoTopupAdmin: timerActive is false after the upgrade, because the timer does not survive it. If the
+#    timer ran during the pause, lastRunAt, running and log may differ too. That is expected; its interval and
+#    targets must not.
+# -> The upgrade stopped the auto top-up timer. Start it again with the other timers, after the pause:
+#    see "start timers of protocol canisters".
 
 # Clear orphaned marketplace reservations.
 #
@@ -359,6 +364,135 @@ dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE quoteCycles '(10_000_
 # Open cycles sales: expect "pause flag to false"
 dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE togglePauseCyclesTopupAdmin
 ```
+
+## Automatic top-ups from the GameState
+
+A GameState timer checks the balance of every target canister at a fixed interval (6 hours on prd) and
+sends `topupCycles` from its own balance to each one below `thresholdCycles`. It skips a top-up that
+would take the GameState below its `PROTOCOL_CYCLES_BALANCE_BUFFER` (400 T) plus the cycles it still owes
+buyCycles buyers, and logs it as an error. A run that hangs for an hour on a call no longer blocks the next one.
+The GameState reads a balance with `canister_status`, so it must be a status viewer (or a controller)
+of each target. Status viewers survive upgrades and reinstalls of the target.
+
+The targets, the interval and the log survive an upgrade; the timer does not. Start it again after every
+GameState upgrade, in [start timers of protocol canisters](#start-timers-of-protocol-canisters), and check it
+with the block below.
+
+```bash
+# From the root of the funnAI main clone: a worktree has no .icp-identity
+IDENTITY=$(awk 'NF && substr($1,1,1) != "#" {print $1; exit}' .icp-identity)
+: ${IDENTITY:?no deploy identity in .icp-identity}
+
+# Canister ids come from the network's env file, not from the shell, which may still hold another network's
+target_id() { grep "^$1=" scripts/canister_ids-$NETWORK.env | cut -d'"' -f2; }
+GS=$(target_id SUBNET_0_1_GAMESTATE)
+: ${GS:?no GameState in canister_ids-$NETWORK.env}
+
+# Expect timerActive = true and the targets below. lastRunAt is in nanoseconds since the epoch; a restarted
+# timer first runs one interval after its start, so lastRunAt can be up to two intervals old then.
+# The log holds the last 200 top-ups and errors, newest first.
+dfx canister --network $NETWORK call $GS getAutoTopupAdmin --identity $IDENTITY
+```
+
+Set up the automatic top-ups (one time, after the release that introduces them). The steps change
+canister settings and send cycles, so they need the approval that `CLAUDE.md` describes. Run each step
+on its own and check its result before the next one. The list is for prd; other networks have fewer
+canisters and need their own list.
+
+```bash
+# Run the block at the top of this section first: it sets IDENTITY, target_id and GS.
+# The targets: canister, threshold and top-up in T cycles.
+# The GameState accepts a threshold of at most 25 T and a top-up of at most 5 T. That keeps the Judge, Challenger
+# and mAInerCreator below the 40 T above which they send cycles back to the GameState.
+AUTO_TOPUP_TARGETS=(
+  "SUBNET_0_2_API 10 5"
+  "SUBNET_0_1_INDEX 10 5"
+  "SUBNET_0_2_ARCHIVE 10 5"
+  "SUBNET_0_1_JUDGE 10 5"
+  "SUBNET_0_1_CHALLENGER 10 5"
+  "SUBNET_0_1_SHARE_SERVICE 10 5"
+  "SUBNET_0_1_MAINER_CREATOR 10 5"
+  "SUBNET_0_1_BACKEND 10 5"
+  "SUBNET_0_1_FRONTEND 10 5"
+  "SUBNET_0_1_TOKEN 25 5"
+  "SUBNET_0_1_TREASURY 25 5"
+  "SUBNET_1_1_CHALLENGER_LLM_0 10 5"
+  "SUBNET_1_1_JUDGE_LLM_0 10 5"
+  "SUBNET_1_2_JUDGE_LLM_1 10 5"
+  "SUBNET_1_3_JUDGE_LLM_2 10 5"
+  "SUBNET_1_4_JUDGE_LLM_3 10 5"
+  "SUBNET_2_1_SHARE_SERVICE_LLM_0 10 5"
+  "SUBNET_2_2_SHARE_SERVICE_LLM_1 10 5"
+  "SUBNET_2_3_SHARE_SERVICE_LLM_2 10 5"
+  "SUBNET_2_4_SHARE_SERVICE_LLM_3 10 5"
+)
+
+```
+
+Step 1: make the GameState a status viewer of each target. This needs icp-cli, with the deploy identity
+imported into it: dfx has no status viewers. A target whose status visibility is public needs no viewer.
+
+```bash
+for t in "${AUTO_TOPUP_TARGETS[@]}"; do
+  read -r var threshold topup <<< "$t"
+  id=$(target_id $var)
+  [[ -z $id ]] && { echo "STOP: $var is not in canister_ids-$NETWORK.env"; break; }
+  vis=$(icp canister status $id -n ic --identity $IDENTITY --json | jq -c '.settings.status_visibility')
+  [[ -z $vis ]] && { echo "STOP: no status for $var"; break; }
+  if [[ $(jq -r '.type' <<< "$vis") == Public ]]; then
+    echo "SKIP $var: status is public"; continue
+  fi
+  if jq -e --arg gs "$GS" '.value // [] | index($gs)' <<< "$vis" > /dev/null; then
+    echo "SKIP $var: the GameState is a status viewer already"; continue
+  fi
+  icp canister settings update $id --add-status-viewer $GS -n ic --identity $IDENTITY || { echo "STOP at $var"; break; }
+done
+
+# Expect AllowedViewers with the GameState in it, or Public, for each target, and no STOP above. Otherwise STOP here.
+# Undo: icp canister settings update <id> --remove-status-viewer $GS -n ic --identity $IDENTITY
+for t in "${AUTO_TOPUP_TARGETS[@]}"; do
+  read -r var threshold topup <<< "$t"
+  echo "$var $(icp canister status $(target_id $var) -n ic --identity $IDENTITY --json | jq -c '.settings.status_visibility')"
+done
+```
+
+Step 2: register the targets.
+
+```bash
+for t in "${AUTO_TOPUP_TARGETS[@]}"; do
+  read -r var threshold topup <<< "$t"
+  id=$(target_id $var)
+  [[ -z $id ]] && { echo "STOP: $var is not in canister_ids-$NETWORK.env"; break; }
+  dfx canister --network $NETWORK call $GS setAutoTopupTargetAdmin "(record { canisterId = principal \"$id\"; name = \"$var\"; thresholdCycles = ${threshold}_000_000_000_000 : nat; topupCycles = ${topup}_000_000_000_000 : nat })" --identity $IDENTITY | tr -d '\n' | grep -q "Ok = record" || { echo "STOP at $var"; break; }
+done
+
+# Expect all 20 targets, and no STOP above. Otherwise STOP here.
+# Undo: removeAutoTopupTargetAdmin '(principal "<id>")'
+dfx canister --network $NETWORK call $GS getAutoTopupAdmin --identity $IDENTITY
+```
+
+Step 3: run once by hand. Expect a record per target with `balanceCycles = opt ...` and `error = null`,
+and `sentCycles` above 0 only for the targets below their threshold. "Reading the balance failed" means
+that step 1 did not take for that target: STOP and check it.
+
+```bash
+dfx canister --network $NETWORK call $GS runAutoTopupAdmin --identity $IDENTITY
+```
+
+Step 4: start the timer. The interval defaults to 6 hours (21,600 seconds); change it with
+`setAutoTopupIntervalAdmin`, at least 600 seconds. Undo: `stopAutoTopupTimerAdmin`.
+
+```bash
+dfx canister --network $NETWORK call $GS startAutoTopupTimerAdmin --identity $IDENTITY
+# Expect timerActive = true and intervalSeconds = 21_600
+dfx canister --network $NETWORK call $GS getAutoTopupAdmin --identity $IDENTITY
+```
+
+To add a canister later, for example a new LLM: put its id in `scripts/canister_ids-$NETWORK.env`, set
+`AUTO_TOPUP_TARGETS=("<its variable> 10 5")` with only that canister, and run steps 1 and 2. To change a
+threshold or a top-up, call `setAutoTopupTargetAdmin` again with the new values: it replaces the entry.
+A top-up is at most 5 T, a threshold at most 25 T, and there are at most 50 targets. A mAIner
+can't be a target.
 
 ## Roll back the GameState
 
@@ -1476,6 +1610,11 @@ In this order:
 dfx canister --network $NETWORK call $SUBNET_0_1_JUDGE         startTimerExecutionAdmin
 dfx canister --network $NETWORK call $SUBNET_0_1_SHARE_SERVICE startTimerExecutionAdmin
 dfx canister --network $NETWORK call $SUBNET_0_1_CHALLENGER    startTimerExecutionAdmin
+
+# The GameState's auto top-up timer, after a GameState upgrade. Expect timerActive = true.
+# Only once it is set up: see "Automatic top-ups from the GameState".
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE     startAutoTopupTimerAdmin
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE     getAutoTopupAdmin
 
 # If you changed the Challenger timer interval, note it is a stble var.
 # You will need to call setTimerActionRegularityInSecondsAdmin, as in:
