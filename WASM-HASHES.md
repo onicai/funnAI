@@ -4,12 +4,16 @@ The canisters of funnAI on prd, the source each is built from, and the hash it r
 Anyone can rebuild each wasm from source and check that it matches the deployed module
 hash. No special rights are needed.
 
-**Status: all 21 canisters in the two tables below and the 754 ShareAgents reproduce from the
-commits below (verified 2026-10-05).** The 9 LLM canisters were upgraded to
-llama_cpp_canister v0.23.0 on 2026-11-25. Their hash is the one the v0.23.0 release build
-produced; nobody has rebuilt it independently yet. The Treasury was upgraded to PoAIW
-`release-22` on 2026-12-21, and the GameState to `release-25` on 2026-12-22, each with the wasm
-that CI built for the release. The website runs the files of funnAI `release-3` since 2026-12-23.
+**Status.** Every canister runs the hash or the files listed below. They differ in who has built
+them so far:
+
+- **Rebuilt from source by the maintainers, with the same hash (2026-10-05):** Challenger, Judge,
+  mAInerCreator, Archive, API, ShareService controller, Backend, and the wasm of the 754
+  ShareAgents.
+- **Compared with the files of the DFINITY release, with the same hash (2026-10-05):** Token
+  Ledger and Token Index.
+- **Built by CI for the release; nobody has rebuilt it independently yet:** GameState, Treasury,
+  Frontend and the 9 LLM canisters.
 
 ## Verify with your AI agent
 
@@ -89,7 +93,8 @@ Source repositories:
 | https://github.com/onicai/PoAIW              | `c69ed39e370529ff3348f00b53d0ce6a542e0ced` |
 | https://github.com/onicai/PoAIW (GameState)  | `c9bac46d41374c11775f700f6300acf1c1e85095` |
 | https://github.com/onicai/PoAIW (Treasury)   | `a493db163a16f689c98d007d44b80a9fefcb290f` |
-| https://github.com/onicai/funnAI             | `274e9123d5e533f85c215b0b0f4e5dc5cc3b283c` |
+| https://github.com/onicai/funnAI (Frontend)  | `c7875b6c90b36cfdbd6caa0e99c0c43f73e45e2c` |
+| https://github.com/onicai/funnAI (Backend)   | `274e9123d5e533f85c215b0b0f4e5dc5cc3b283c` |
 | https://github.com/onicai/llama_cpp_canister | tag `v0.23.0` (`7d3d580`)                  |
 
 ### Release files
@@ -115,32 +120,51 @@ gh release download release-3 --repo onicai/funnAI --dir release-3 --pattern '*d
 (cd release-3 && shasum -a 256 --ignore-missing -c SHA256SUMS && tar -xJf funnai_frontend_dist.tar.xz && cd dist && shasum -a 256 -c ../dist.sha256)
 ```
 
+In A to E, start each block in the directory that holds your clones, unless the text says
+otherwise.
+
 ### A. PoAIW Motoko canisters
 
 ```bash
-git clone https://github.com/onicai/PoAIW.git && cd PoAIW && git checkout c69ed39
-cd src/GameState            # or Challenger, Judge, mAInerCreator, Treasury, ArchiveChallenges, Api
-make docker-build-base      # once; the shared toolchain image
+git clone https://github.com/onicai/PoAIW.git
+cd PoAIW && git checkout c69ed39
+cd src/Challenger           # or Judge, mAInerCreator, ArchiveChallenges, Api
+make docker-build-base      # the toolchain image, shared by A and B
 make docker-verify-wasm VERIFY_NETWORK=prd   # builds, reads the deployed hash, prints MATCH / MISMATCH
 ```
 
-GameState is built from `c9bac46` (release-25, safer marketplace purchases): `git checkout c9bac46` before
-`cd src/GameState`. Its hash is the one CI built for the release; nobody has rebuilt it independently yet.
+GameState is built from `c9bac46` (release-25, safer marketplace purchases):
 
-The Treasury is built from `a493db1` (release-22, liquidity endpoints): `git checkout a493db1` before
-`cd src/Treasury`. Its hash is the one CI built for the release; nobody has rebuilt it independently yet.
+```bash
+cd PoAIW && git checkout c9bac46
+cd src/GameState
+make docker-build-base
+make docker-verify-wasm VERIFY_NETWORK=prd
+```
+
+The Treasury is built from `a493db1` (release-22, liquidity endpoints):
+
+```bash
+cd PoAIW && git checkout a493db1
+cd src/Treasury
+make docker-build-base
+make docker-verify-wasm VERIFY_NETWORK=prd
+```
 
 ### B. mAIner wasm (ShareService controller and every ShareAgent)
 
 ```bash
-cd PoAIW/src/mAIner         # same checkout as A
+cd PoAIW && git checkout c69ed39   # the clone from A
+cd src/mAIner
+make docker-build-base
 make docker-verify-wasm VERIFY_NETWORK=prd   # compares against the ShareService controller
 ```
 
 For the ShareAgents, `src/mAIner/canister_ids.json` lists every prd ShareAgent
 (`mainer_ctrlb_canister_*`). Each must run `ce262a7b…`, and its only controller must be
 mAInerCreator (`r2n3m-oqaaa-aaaaa-qanaq-cai`). This tallies module hash and controllers
-across the whole fleet (754 public read-state calls):
+across the whole fleet (754 public read-state calls). Run it in `src/mAIner`, at the same
+checkout:
 
 ```bash
 python3 -c 'import json; d=json.load(open("canister_ids.json")); print("\n".join(v["prd"] for k,v in d.items() if k.startswith("mainer_ctrlb_canister_") and "prd" in v))' | while read id; do dfx canister --network ic info "$id" | tr '\n' ' ' | grep -oE 'Controllers: [^M]*|Module hash: 0x[0-9a-f]+' | tr '\n' ' '; echo; done | sort | uniq -c
@@ -161,7 +185,8 @@ Since v0.23.0 the build image is pinned in the repository itself: the llama.cpp 
 in `version_fork.env`, and the toolchain versions in `docker/docker-compose.yml` (icpp-pro
 7.1.0). The release page https://github.com/onicai/llama_cpp_canister/releases/tag/v0.23.0
 shows the same hash. `make docker-verify-wasm VERIFY_CANISTER=<canister-id>` rebuilds and
-compares with a live canister in one step.
+compares with a live canister in one step; it needs
+[icp-cli](https://github.com/dfinity/icp-cli) instead of dfx.
 
 ### D. Token Ledger and Index
 
