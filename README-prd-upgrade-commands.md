@@ -398,29 +398,29 @@ canisters and need their own list.
 ```bash
 # Run the block at the top of this section first: it sets IDENTITY, target_id and GS.
 # The targets: canister, threshold and top-up in T cycles.
-# The Judge, Challenger and mAInerCreator send cycles back to the GameState above 40 T: keep their threshold plus
-# top-up below that.
+# The GameState accepts a threshold of at most 25 T and a top-up of at most 5 T. That keeps the Judge, Challenger
+# and mAInerCreator below the 40 T above which they send cycles back to the GameState.
 AUTO_TOPUP_TARGETS=(
-  "SUBNET_0_2_API 10 10"
-  "SUBNET_0_1_INDEX 10 10"
-  "SUBNET_0_2_ARCHIVE 10 10"
-  "SUBNET_0_1_JUDGE 10 10"
-  "SUBNET_0_1_CHALLENGER 10 10"
-  "SUBNET_0_1_SHARE_SERVICE 10 10"
-  "SUBNET_0_1_MAINER_CREATOR 10 10"
+  "SUBNET_0_2_API 10 5"
+  "SUBNET_0_1_INDEX 10 5"
+  "SUBNET_0_2_ARCHIVE 10 5"
+  "SUBNET_0_1_JUDGE 10 5"
+  "SUBNET_0_1_CHALLENGER 10 5"
+  "SUBNET_0_1_SHARE_SERVICE 10 5"
+  "SUBNET_0_1_MAINER_CREATOR 10 5"
   "SUBNET_0_1_BACKEND 10 5"
   "SUBNET_0_1_FRONTEND 10 5"
-  "SUBNET_0_1_TOKEN 50 20"
-  "SUBNET_0_1_TREASURY 50 20"
-  "SUBNET_1_1_CHALLENGER_LLM_0 10 10"
-  "SUBNET_1_1_JUDGE_LLM_0 10 10"
-  "SUBNET_1_2_JUDGE_LLM_1 10 10"
-  "SUBNET_1_3_JUDGE_LLM_2 10 10"
-  "SUBNET_1_4_JUDGE_LLM_3 10 10"
-  "SUBNET_2_1_SHARE_SERVICE_LLM_0 10 10"
-  "SUBNET_2_2_SHARE_SERVICE_LLM_1 10 10"
-  "SUBNET_2_3_SHARE_SERVICE_LLM_2 10 10"
-  "SUBNET_2_4_SHARE_SERVICE_LLM_3 10 10"
+  "SUBNET_0_1_TOKEN 25 5"
+  "SUBNET_0_1_TREASURY 25 5"
+  "SUBNET_1_1_CHALLENGER_LLM_0 10 5"
+  "SUBNET_1_1_JUDGE_LLM_0 10 5"
+  "SUBNET_1_2_JUDGE_LLM_1 10 5"
+  "SUBNET_1_3_JUDGE_LLM_2 10 5"
+  "SUBNET_1_4_JUDGE_LLM_3 10 5"
+  "SUBNET_2_1_SHARE_SERVICE_LLM_0 10 5"
+  "SUBNET_2_2_SHARE_SERVICE_LLM_1 10 5"
+  "SUBNET_2_3_SHARE_SERVICE_LLM_2 10 5"
+  "SUBNET_2_4_SHARE_SERVICE_LLM_3 10 5"
 )
 
 ```
@@ -483,9 +483,9 @@ dfx canister --network $NETWORK call $GS getAutoTopupAdmin --identity $IDENTITY
 ```
 
 To add a canister later, for example a new LLM: put its id in `scripts/canister_ids-$NETWORK.env`, set
-`AUTO_TOPUP_TARGETS=("<its variable> 10 10")` with only that canister, and run steps 1 and 2. To change a
+`AUTO_TOPUP_TARGETS=("<its variable> 10 5")` with only that canister, and run steps 1 and 2. To change a
 threshold or a top-up, call `setAutoTopupTargetAdmin` again with the new values: it replaces the entry.
-A top-up is at most 50 T, a threshold at most 1,000 T, and there are at most 50 targets. A mAIner
+A top-up is at most 5 T, a threshold at most 25 T, and there are at most 50 targets. A mAIner
 can't be a target.
 
 ## Roll back the GameState
