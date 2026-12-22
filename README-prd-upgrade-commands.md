@@ -41,7 +41,7 @@ echo -n "MAINER_SHARE_AGENT_0001        = $MAINER_SHARE_AGENT_0001 - "; dfx cani
 | [ShareService controller](#upgrade-the-shareservice)                                         | **Yes** | Pause the protocol; check that the sale of new mAIners is closed                        | To be on the safe side: during a pause, mAIners get no challenges, so they send no requests and pay no cycles for them                         |
 | [Judge](#upgrade-the-judge)                                                                  | **Yes** | Pause the protocol                                                                      | To be on the safe side: an answer that is being scored when the Judge stops is lost for good                                                   |
 | [Token Ledger (FUNNAI)](https://github.com/onicai/PoAIW/blob/main/src/TokenLedger/README.md) | **Yes** | Pause the protocol                                                                      | A reward that fails to mint is lost for good; the pause also keeps the website from taking FUNNAI for a top-up that the GameState cannot check |
-| [mAInerCreator](#upgrade-the-mainercreator)                                                  | No      | Close the sale of new mAIners and the marketplace. Not possible yet: needs todo item 27 | A marketplace purchase during the stop takes the ICP without delivering the mAIner                                                             |
+| [mAInerCreator](#upgrade-the-mainercreator)                                                  | No      | Close the sale of new mAIners and the marketplace                                       | A marketplace purchase during the stop takes the ICP without delivering the mAIner                                                             |
 | [LLMs](#upgrade-an-existing-llm)                                                             | No      | One LLM at a time; prove the first one. Going back to before v0.23.0 needs a pause      | The script takes the LLM away from its controller first, and the other LLMs carry on                                                           |
 | [Challenger](#upgrade-the-challenger)                                                        | No      | Stop its timer and wait until its running work is finished                              | No canister calls it                                                                                                                           |
 | [Treasury](#upgrade-the-treasury-canister)                                                   | No      | Check that the ICP to FUNNAI conversion is off                                          | ICP still arrives in its account while it is stopped; only a notification fails, and nothing uses the list that it fills                       |
@@ -287,6 +287,10 @@ dfx canister --network $NETWORK call   $SUBNET_0_1_GAMESTATE clearMarketplaceRes
 #    "Upgrade the mAIners" section. Deriving it here would record the hash of a
 #    mAIner that has not been upgraded yet.
 
+# The marketplace switch keeps its value through an upgrade. The first upgrade to a release that has the
+# switch starts with the marketplace closed: expect flag = false. See "The marketplace switch".
+dfx canister --network $NETWORK call   $SUBNET_0_1_GAMESTATE getMarketplaceOpenFlag
+
 # If needed, initialize the openSubmissionsQueue. 
 # -> Tyically not needed. Was created during introduction of new openSubmissionsQueue
 # -> Needed if getNumOpenSubmissionsAdmin > 0 , while getNumOpenSubmissionsForOpenChallengesAdmin = 0
@@ -323,6 +327,25 @@ dfx canister --network $NETWORK call game_state_canister getCyclesFlowAdmin | gr
 # set the values, which will trigger a recalculation
 dfx canister --network $NETWORK call game_state_canister setCyclesFlowAdmin '( record { dailySubmissionsAllShare = opt (4752 : nat);})'
 ```
+
+## The marketplace switch
+
+While the marketplace is closed, the GameState refuses new listings, reservations and purchases before it
+takes any ICP. Cancelling a listing or a reservation keeps working. The website does not
+read this switch. It has its own flag, `MARKETPLACE_ENABLED` in
+`src/funnai_frontend/helpers/config/featureFlags.ts`, which changes with a deploy of the website.
+
+```bash
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getMarketplaceOpenFlag
+
+# Close it. This sets the given value, it does not toggle. Expect Ok
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setMarketplaceOpenAdmin '(false)'
+
+# Open it. Expect Ok
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setMarketplaceOpenAdmin '(true)'
+```
+
+Open it only when the protocol is not paused and the mAInerCreator runs. Then turn on the flag of the website.
 
 ## Cycles for dApps (buyCycles) in the GameState
 
@@ -1327,9 +1350,6 @@ dfx canister --network $NETWORK call ck_signer_canister sign \
 
 # upgrade the mAInerCreator
 
-> 🚨 **Do not upgrade the mAInerCreator before the GameState on that network has a marketplace switch**
-> (todo item 27). Until then the marketplace cannot be closed.
-
 ## Close the sale of new mAIners and the marketplace
 
 No protocol pause. The GameState calls the mAInerCreator when a new mAIner is created and when a player
@@ -1346,10 +1366,16 @@ dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getAvailableMainers
 dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getLimitForCreatingMainerAdmin '(record { mainerType = variant { ShareAgent } })'
 dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setLimitForCreatingMainerAdmin '(record { mainerType = variant { ShareAgent }; newLimit = <new limit> : nat })'
 
-# 2. Marketplace: turn it off with the switch of todo item 27.
+# 2. Marketplace. Note whether it was open, then close it, and check that it returns false.
+# If the GameState does not know these methods, upgrade the GameState first.
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getMarketplaceOpenFlag
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setMarketplaceOpenAdmin '(false)'
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE getMarketplaceOpenFlag
+# Purchases that already started must finish first: wait 5 minutes.
 ```
 
-After the upgrade, turn the marketplace on. Raise the limit again only if new mAIners should be sold.
+After the upgrade, open the marketplace again if it was open: `setMarketplaceOpenAdmin '(true)'`.
+Raise the limit again only if new mAIners should be sold.
 
 ## Upgrade
 
