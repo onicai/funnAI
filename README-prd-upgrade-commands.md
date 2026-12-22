@@ -362,24 +362,30 @@ dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE getMainerTran
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `Refund to the buyer failed`                 | The buyer is owed the amount in the text                                                         |
 | `Failed to send ICP to seller`               | The seller is owed the amount in the text                                                        |
-| `Unknown if the buyer paid`                  | Look for the payment on the ledger; if it is there, the buyer is owed the price minus the fee    |
-| `The purchase stopped halfway`               | Look on the ledger for the payment, a refund and the payout, and who owns the mAIner now         |
+| `Unknown if the buyer paid`                  | Find the payment. If there is none, nobody is owed ICP. Otherwise the buyer is owed the refund   |
+| `The purchase stopped halfway`               | The same, but if the buyer owns the mAIner now, the seller is owed the payout instead            |
 | `revokeAdminRoleOnMainerCanister failed for` | Nobody is owed ICP. The seller, or the refunded buyer, can still read the mAIner's admin queries |
 
-A refund has the memo `refund <block of the payment>`, a payout `sale <block of the payment>`, and a payment
-the address of the mAIner. The GameState has no method that sends this ICP later, so a person pays it from
-another wallet:
+- The refund is the price minus 0.0001 ICP. The payout is the price minus the protocol fee minus 0.0001 ICP. The
+  protocol fee is `protocolOperationFeesCut` percent of the price, with the setting at the time of the purchase.
+- A payment has the address of the mAIner as memo, so several purchases of one mAIner share it. Find the payment by
+  buyer, price and time as well, just before `failureTimestamp`. Its block must not be the one of another purchase
+  that was paid out or refunded.
+- A refund has the memo `refund <block of the payment>`, a payout `sale <block of the payment>`.
 
-1. Look on the ledger for a transfer to the receiver with that memo, from any sender, also when the text says
-   `Unknown if sent`: it can have arrived although its answer was lost. If it is there, nobody is owed anything.
-2. Otherwise pay with `icrc1_transfer` and the same memo. The next person who does step 1 then finds it.
+The GameState has no method that sends this ICP later, so a person pays it from another wallet:
+
+1. Look on the ledger for a transfer to the receiver with that memo and exactly that amount, sent by the GameState
+   or by a wallet of the team. Do this also when the text says `Unknown if sent`: it can have arrived although its
+   answer was lost. If it is there, nobody is owed anything.
+2. Otherwise pay that amount with `icrc1_transfer` and the same memo. The next person who does step 1 then finds it.
 
 Entries stay in the list, also when they are settled: `resolveMainerTransferFailureAdmin` is a query, so it
 stores nothing.
 
 On prd the list was empty on 2026-12-22, before this version. On another network it can hold entries of release-24
-or older. Those mean something else: after `revokeAdminRoleOnMainerCanister failed`, without `for`, the seller was
-not paid. Their texts have no amount, and their transfers no memo.
+or older. Those mean something else: after `revokeAdminRoleOnMainerCanister failed`, without `for`, or
+`removeController failed`, check whether the seller was paid. Their texts have no amount, and their transfers no memo.
 
 ## Cycles for dApps (buyCycles) in the GameState
 
