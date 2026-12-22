@@ -363,7 +363,7 @@ dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE getMainerTran
 | `Refund to the buyer failed`                 | The buyer is owed the amount in the text                                                         |
 | `Failed to send ICP to seller`               | The seller is owed the amount in the text                                                        |
 | `Unknown if the buyer paid`                  | Find the payment. If there is none, nobody is owed ICP. Otherwise the buyer is owed the refund   |
-| `The purchase stopped halfway`               | The same, but if the buyer owns the mAIner now, the seller is owed the payout instead            |
+| `The purchase stopped halfway`               | The same, but if this purchase recorded a sale, the seller is owed the payout instead            |
 | `revokeAdminRoleOnMainerCanister failed for` | Nobody is owed ICP. The seller, or the refunded buyer, can still read the mAIner's admin queries |
 
 - The refund is the price minus 0.0001 ICP. The payout is the price minus the protocol fee minus 0.0001 ICP. The
@@ -371,6 +371,8 @@ dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE getMainerTran
 - A payment has the address of the mAIner as memo, so several purchases of one mAIner share it. Find the payment by
   buyer, price and time as well, just before `failureTimestamp`. Its block must not be the one of another purchase
   that was paid out or refunded.
+- This purchase recorded a sale if `getMarketplaceSalesAdmin` (a query) has one of this mAIner to this buyer, between
+  the payment and `failureTimestamp`. Who owns the mAIner now says nothing: it can have been sold again.
 - A refund has the memo `refund <block of the payment>`, a payout `sale <block of the payment>`.
 
 The GameState has no method that sends this ICP later, so a person pays it from another wallet:
