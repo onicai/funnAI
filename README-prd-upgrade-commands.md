@@ -287,8 +287,8 @@ dfx canister --network $NETWORK call   $SUBNET_0_1_GAMESTATE clearMarketplaceRes
 #    "Upgrade the mAIners" section. Deriving it here would record the hash of a
 #    mAIner that has not been upgraded yet.
 
-# The marketplace switch keeps its value through an upgrade. The first upgrade to a release that has the
-# switch starts with the marketplace closed: expect flag = false. See "The marketplace switch".
+# The marketplace switch keeps its value through an upgrade. The first upgrade to release-24 or later starts
+# with the marketplace closed, as on prd and testing on 2026-12-22. See "The marketplace switch".
 dfx canister --network $NETWORK call   $SUBNET_0_1_GAMESTATE getMarketplaceOpenFlag
 
 # If needed, initialize the openSubmissionsQueue. 
@@ -397,7 +397,9 @@ A GameState timer checks the balance of every target canister at a fixed interva
 sends `topupCycles` from its own balance to each one below `thresholdCycles`. It skips a top-up that
 would take the GameState below its `PROTOCOL_CYCLES_BALANCE_BUFFER` plus the cycles it still owes
 buyCycles buyers, and logs it as an error. The buffer differs per network: read it with
-`getProtocolCyclesBalanceBuffer` (100 T on prd on 2026-12-22). A run that hangs for an hour on a call no longer blocks the next one.
+`getProtocolCyclesBalanceBuffer` (100 T on prd on 2026-12-22). The getter returns cycles, while
+`setProtocolCyclesBalanceBuffer` takes trillions of cycles: `100` sets 100 T. A run that hangs for an hour
+on a call no longer blocks the next one.
 The GameState reads a balance with `canister_status`, so it must be a status viewer (or a controller)
 of each target. Status viewers survive upgrades and reinstalls of the target.
 
@@ -1644,6 +1646,8 @@ In this order:
 dfx canister --network $NETWORK call $SUBNET_0_1_JUDGE         startTimerExecutionAdmin
 dfx canister --network $NETWORK call $SUBNET_0_1_SHARE_SERVICE startTimerExecutionAdmin
 dfx canister --network $NETWORK call $SUBNET_0_1_CHALLENGER    startTimerExecutionAdmin
+# -> The timers of the Judge and the Challenger start 5 seconds after this call. Wait for that before you
+#    stop one again: stopTimerExecutionAdmin has no effect within those 5 seconds.
 
 # The GameState's auto top-up timer, after a GameState upgrade. Expect timerActive = true.
 # Only once it is set up: see "Automatic top-ups from the GameState".
