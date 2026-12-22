@@ -41,7 +41,7 @@ echo -n "MAINER_SHARE_AGENT_0001        = $MAINER_SHARE_AGENT_0001 - "; dfx cani
 | [ShareService controller](#upgrade-the-shareservice)                                         | **Yes** | Pause the protocol; check that the sale of new mAIners is closed                        | To be on the safe side: during a pause, mAIners get no challenges, so they send no requests and pay no cycles for them                         |
 | [Judge](#upgrade-the-judge)                                                                  | **Yes** | Pause the protocol                                                                      | To be on the safe side: an answer that is being scored when the Judge stops is lost for good                                                   |
 | [Token Ledger (FUNNAI)](https://github.com/onicai/PoAIW/blob/main/src/TokenLedger/README.md) | **Yes** | Pause the protocol                                                                      | A reward that fails to mint is lost for good; the pause also keeps the website from taking FUNNAI for a top-up that the GameState cannot check |
-| [mAInerCreator](#upgrade-the-mainercreator)                                                  | No      | Close the sale of new mAIners and the marketplace                                       | A marketplace purchase during the stop takes the ICP without delivering the mAIner                                                             |
+| [mAInerCreator](#upgrade-the-mainercreator)                                                  | No      | Close the sale of new mAIners and the marketplace                                       | A marketplace purchase during the stop fails, and the buyer pays two ledger fees                                                               |
 | [LLMs](#upgrade-an-existing-llm)                                                             | No      | One LLM at a time; prove the first one. Going back to before v0.23.0 needs a pause      | The script takes the LLM away from its controller first, and the other LLMs carry on                                                           |
 | [Challenger](#upgrade-the-challenger)                                                        | No      | Stop its timer and wait until its running work is finished                              | No canister calls it                                                                                                                           |
 | [Treasury](#upgrade-the-treasury-canister)                                                   | No      | Check that the ICP to FUNNAI conversion is off                                          | ICP still arrives in its account while it is stopped; only a notification fails, and nothing uses the list that it fills                       |
@@ -269,7 +269,7 @@ diff -r $STATE_DIR/before $STATE_DIR/after && echo "STATE IDENTICAL"
 
 # Clear orphaned marketplace reservations.
 #
-# marketplaceReservationTimers is `transient` (GameState/src/Main.mo:9309), so every
+# marketplaceReservationTimers is `transient` (GameState/src/Main.mo), so every
 # GameState upgrade kills the expiry timer of any pending reservation. The entry
 # survives in marketplaceReservedMainerAgentsStorage with nothing left to expire it,
 # which silently blocks that mAIner from ever being sold.
@@ -277,6 +277,7 @@ diff -r $STATE_DIR/before $STATE_DIR/after && echo "STATE IDENTICAL"
 # Call this unconditionally after every GameState upgrade. It is controller-only and
 # idempotent: it walks all reservations, cancels their timers, returns each mAIner to
 # the listings, and reports how many it cleared. With none pending it clears 0.
+# It skips a mAIner that is being bought at that moment; that purchase ends its own reservation.
 #
 # There is no admin endpoint to enumerate reservations first
 # (getUserMarketplaceReservation is per-caller only), so clearing blind is correct.
@@ -346,6 +347,47 @@ dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setMarketplaceOpenAdm
 ```
 
 Open it only when the protocol is not paused and the mAInerCreator runs. Then turn on the flag of the website.
+
+### Purchases that failed
+
+A purchase that fails before the mAIner changes hands refunds the buyer, minus two ledger fees. Once the mAIner
+has changed hands, the sale stands, and the seller is paid even if another step fails. What the GameState could
+not finish itself is in this list:
+
+```bash
+dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE getMainerTransferFailuresAdmin
+```
+
+| `failureReason` starts with                  | What to do                                                                                       |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `Refund to the buyer failed`                 | The buyer is owed the amount in the text                                                         |
+| `Failed to send ICP to seller`               | The seller is owed the amount in the text                                                        |
+| `Unknown if the buyer paid`                  | Find the payment. If there is none, nobody is owed ICP. Otherwise the buyer is owed the refund   |
+| `The purchase stopped halfway`               | The same, but if this purchase recorded a sale, the seller is owed the payout instead            |
+| `revokeAdminRoleOnMainerCanister failed for` | Nobody is owed ICP. The seller, or the refunded buyer, can still read the mAIner's admin queries |
+
+- The refund is the price minus 0.0001 ICP. The payout is the price minus the protocol fee minus 0.0001 ICP. The
+  protocol fee is `protocolOperationFeesCut` percent of the price, with the setting at the time of the purchase.
+- A payment has the address of the mAIner as memo, so several purchases of one mAIner share it. Find the payment by
+  buyer, price and time as well, just before `failureTimestamp`. Its block must not be the one of another purchase
+  that was paid out or refunded.
+- This purchase recorded a sale if `getMarketplaceSalesAdmin` (a query) has one of this mAIner to this buyer, between
+  the payment and `failureTimestamp`. Who owns the mAIner now says nothing: it can have been sold again.
+- A refund has the memo `refund <block of the payment>`, a payout `sale <block of the payment>`.
+
+The GameState has no method that sends this ICP later, so a person pays it from another wallet:
+
+1. Look on the ledger for a transfer to the receiver with that memo and exactly that amount, sent by the GameState
+   or by a wallet of the team. Do this also when the text says `Unknown if sent`: it can have arrived although its
+   answer was lost. If it is there, nobody is owed anything.
+2. Otherwise pay that amount with `icrc1_transfer` and the same memo. The next person who does step 1 then finds it.
+
+Entries stay in the list, also when they are settled: `resolveMainerTransferFailureAdmin` is a query, so it
+stores nothing.
+
+On prd the list was empty on 2026-12-22, before this version. On another network it can hold entries of release-24
+or older. Those mean something else: after `revokeAdminRoleOnMainerCanister failed`, without `for`, or
+`removeController failed`, check whether the seller was paid. Their texts have no amount, and their transfers no memo.
 
 ## Cycles for dApps (buyCycles) in the GameState
 
@@ -1356,8 +1398,8 @@ dfx canister --network $NETWORK call ck_signer_canister sign \
 
 No protocol pause. The GameState calls the mAInerCreator when a new mAIner is created and when a player
 buys another player's mAIner on the marketplace. If the mAInerCreator is stopped during a marketplace
-purchase, the GameState keeps the buyer's ICP, and the mAIner is not delivered. So close both first, and
-check that no mAIner upgrade is running.
+purchase, the purchase fails and the buyer is refunded, minus two ledger fees (a GameState of release-24 or
+older keeps the ICP). So close both first, and check that no mAIner upgrade is running.
 
 ```bash
 # 1. Sale of new mAIners. Expect 0: it is closed, and there is nothing to do.
