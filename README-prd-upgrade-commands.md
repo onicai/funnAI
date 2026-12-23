@@ -450,6 +450,10 @@ dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE resolveUnpaidRewardsA
 dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE resolveUnpaidRewardsAdmin '(record { ids = vec { <id> : nat }; isPaid = false; note = "<what you checked>" })' --identity $IDENTITY
 ```
 
+**After a rollback of the GameState to a snapshot**, rewards that waited in the snapshot and were paid since then
+wait again, and the GameState would pay them a second time. Before you start it, compare the unpaid rewards from just
+before the snapshot with the ledger. Resolve the paid ones right after the start, while the protocol is paused.
+
 ## Team payouts that failed
 
 The team's share of each payment is recorded in the same way. A payout that the ICP ledger refused, that is above
@@ -460,6 +464,8 @@ dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE getFailedTeam
 ```
 
 - `Not sent`: the ICP is still in the GameState.
+- `Being sent right now`: the GameState waits for the ledger. Leave it alone, however long it takes: it can't be
+  closed, and paying it by hand could pay it twice.
 - `Unknown if sent`, or `On its way` for more than a minute: look on the ICP ledger for a transfer from the
   GameState to the team wallet with the payment block as memo.
 
