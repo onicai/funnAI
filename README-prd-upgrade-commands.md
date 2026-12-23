@@ -2651,6 +2651,39 @@ and stopping with instructions if the top-up account is short. It stops rather t
 discovering the shortfall at mAIner 400, because a mAIner that fails mid-rollout is
 left with its timer stopped and its owner not earning.
 
+### A payment whose top-up or creation failed
+
+GameState redeems a payment once: it records the ledger block before any funds move. When
+nothing moved, or when the mAIner did not accept the cycles of a FUNNAI top-up, it takes that
+record back and the player can call again with the same block. After any other failure the
+record stays, and each next call gets `Already redeemd ...`. An admin then settles it, with the
+deploy identity, once the failed call has ended. All of these are update calls:
+
+```bash
+BLOCK=<ledger block of the payment>
+IDENTITY=$(awk 'NF && substr($1,1,1) != "#" {print $1; exit}' .icp-identity)
+
+# 1. Who redeemed it, when, and for what
+dfx canister --identity $IDENTITY --network $NETWORK call $SUBNET_0_1_GAMESTATE getRedeemedTransactionBlockAdmin "(record { paymentTransactionBlockId = $BLOCK : nat64 })"
+
+# 2. Did the player get it after all? Check the cycles of the mAIner, or the mAIners of the player.
+#    Stop here if so, also when a creation left a mAIner with status Paid: that payment is done.
+
+# 3. Make the payment redeemable again
+dfx canister --identity $IDENTITY --network $NETWORK call $SUBNET_0_1_GAMESTATE removeRedeemedTransactionBlockAdmin "(record { paymentTransactionBlockId = $BLOCK : nat64 })"
+```
+
+4. Redeem it again:
+   - A top-up that the owner paid: `completeTopUpCyclesForMainerAgentAdmin`, with the block and
+     the mAIner's entry. The player can also call again.
+   - A top-up that someone else paid: `topUpCyclesForAnyMainerAgent`.
+   - A creation: the player calls again.
+
+Step 4 handles the payment a second time, so it takes ICP or cycles from GameState again: the
+person runs it. What the first try did not deliver stayed with GameState. The exception is
+ICP that reached the CMC without a `notify_top_up`: the log of GameState shows its block, and
+`dfx ledger notify top-up <block> <GameState id>` turns it into cycles for GameState.
+
 ## Using script
 
 The following script is used to upgrade ALL or selected mAIners.
