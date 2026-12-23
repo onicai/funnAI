@@ -188,7 +188,9 @@ dfx canister --network $NETWORK call $SUBNET_0_1_JUDGE         getIsProcessingSu
 # Then wait until every "calling judgeChallengeResponseDoIt_" is followed by a "returned from addScoredResponse"
 # or an error. A job usually takes 1 to 2 minutes, and can take 4. If the call to the LLM itself fails, no such line
 # follows: 10 minutes after its start, count the job as ended.
-# This log is short too, about 90 seconds on prd: watch it for 4 minutes after the stop.
+# This log is short too, about 90 seconds on prd: a job can still run after its start has left the log. So read it
+# again and again from the stop on, and wait 10 minutes after isProcessingSubmissions is false, unless you saw every
+# started job end.
 dfx canister --network $NETWORK logs $SUBNET_0_1_JUDGE | grep -E "calling judgeChallengeResponseDoIt_|returned from addScoredResponse|processSubmission error" | cut -c1-200 | tail
 
 # -> pause is next step
