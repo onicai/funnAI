@@ -364,10 +364,12 @@ dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE getMainerTran
 | `failureReason` starts with                  | What to do                                                                                       |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `Refund to the buyer failed`                 | The buyer is owed the amount in the text                                                         |
-| `Failed to send ICP to seller`               | The seller is owed the amount in the text                                                        |
+| `Failed to send ICP to seller`               | The seller is owed the first amount in the text. The fee stayed in the GameState too             |
 | `Unknown if the buyer paid`                  | Find the payment. If there is none, nobody is owed ICP. Otherwise the buyer is owed the refund   |
 | `The purchase stopped halfway`               | The same, but if this purchase recorded a sale, the seller is owed the payout instead            |
 | `revokeAdminRoleOnMainerCanister failed for` | Nobody is owed ICP. The seller, or the refunded buyer, can still read the mAIner's admin queries |
+| `Failed to send the protocol fee`            | Nobody is owed ICP. The fee is still in the GameState, unless it is unknown: see below           |
+| `The protocol fee is on its way`             | Normal for some seconds. If it stays, look for the transfer, see below                           |
 
 - The refund is the price minus 0.0001 ICP. The payout is the price minus the protocol fee minus 0.0001 ICP. The
   protocol fee is `protocolOperationFeesCut` percent of the price, with the setting at the time of the purchase.
@@ -378,12 +380,25 @@ dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE getMainerTran
   the payment and `failureTimestamp`. Who owns the mAIner now says nothing: it can have been sold again.
 - A refund has the memo `refund <block of the payment>`, a payout `sale <block of the payment>`.
 
-The GameState has no method that sends this ICP later, so a person pays it from another wallet:
+The GameState has no method that sends a refund or a payout later, so a person pays it from another wallet:
 
 1. Look on the ledger for a transfer to the receiver with that memo and exactly that amount, sent by the GameState
    or by a wallet of the team. Do this also when the text says `Unknown if sent`: it can have arrived although its
    answer was lost. If it is there, nobody is owed anything.
 2. Otherwise pay that amount with `icrc1_transfer` and the same memo. The next person who does step 1 then finds it.
+
+After a sale, once the seller is paid, the GameState sends the protocol fee, minus 0.0001 ICP, to the Treasury with
+the memo `fee <block of the payment>`. The buyer and the seller do not depend on it. The Treasury gets no
+notification of a fee above 10 ICP, so such a fee does not start an ICP to FUNNAI swap of its own.
+
+The fee stays in the GameState when disbursing to the Treasury is off, when it is above 100 ICP, when the ledger
+refuses the transfer, when the seller could not be paid, or when the purchase stopped halfway. When the text says
+`Unknown if sent` or `on its way`, look for that memo on the ledger first.
+
+A person can send fees that stayed with `disburseIcpToTreasuryAdmin`, while disbursing is on. It sends exactly 10
+ICP per call, without a memo, and it does not check what was sent before. So before each call, add up the fees that
+stayed, subtract the transfers of 10 ICP without a memo from the GameState to the Treasury since the first of them,
+and call it only when at least 10 ICP is left.
 
 Entries stay in the list, also when they are settled: `resolveMainerTransferFailureAdmin` is a query, so it
 stores nothing.
