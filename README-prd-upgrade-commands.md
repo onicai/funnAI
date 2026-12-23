@@ -2662,6 +2662,7 @@ deploy identity, once the failed call has ended. All of these are update calls:
 ```bash
 BLOCK=<ledger block of the payment>
 IDENTITY=$(awk 'NF && substr($1,1,1) != "#" {print $1; exit}' .icp-identity)
+: ${IDENTITY:?no deploy identity in .icp-identity}
 
 # 1. Who redeemed it, when, and for what
 dfx canister --identity $IDENTITY --network $NETWORK call $SUBNET_0_1_GAMESTATE getRedeemedTransactionBlockAdmin "(record { paymentTransactionBlockId = $BLOCK : nat64 })"
@@ -2682,7 +2683,8 @@ dfx canister --identity $IDENTITY --network $NETWORK call $SUBNET_0_1_GAMESTATE 
 Step 4 handles the payment a second time, so it takes ICP or cycles from GameState again: the
 person runs it. What the first try did not deliver stayed with GameState. The exception is
 ICP that reached the CMC without a `notify_top_up`: the log of GameState shows its block, and
-`dfx ledger notify top-up <block> <GameState id>` turns it into cycles for GameState.
+`dfx ledger --identity $IDENTITY --network ic notify top-up <block> <GameState id>` turns it into
+cycles for GameState.
 
 ## Using script
 
