@@ -181,13 +181,13 @@ def analyze_user_topups(user_principal: str, network: str) -> Dict:
         processed_block = check_transaction_processed(topup['id'], network)
 
         if processed_block is not None:
-            # Successfully processed
+            # Redeemed. The block also stays recorded when the delivery of the cycles failed.
             topup['processed'] = True
             topup['processed_details'] = processed_block
             results['processed_topups'].append(topup)
             results['summary']['total_processed'] += 1
             results['summary']['total_processed_amount_icp'] += topup['amount_icp']
-            print(f"      ✅ PROCESSED")
+            print(f"      ✅ REDEEMED")
         else:
             # Failed to process
             topup['processed'] = False
@@ -234,7 +234,9 @@ def main(network: str, user_principal: str):
         print(f"   💰 Current ICP Balance: {analysis_results['current_icp_balance']:.8f} ICP")
         print(f"   📝 Total Transactions: {analysis_results['total_transactions']}")
         print(f"   🎯 Total Top-up Transactions: {analysis_results['total_topup_transactions']}")
-        print(f"   ✅ Successfully Processed: {summary['total_processed']} ({summary['total_processed_amount_icp']:.8f} ICP)")
+        print(f"   ✅ Redeemed: {summary['total_processed']} ({summary['total_processed_amount_icp']:.8f} ICP)")
+        print(f"      Redeemed does not prove that the cycles arrived. If the player misses them, see")
+        print(f"      'A payment whose top-up or creation failed' in README-prd-upgrade-commands.md")
         print(f"   ❌ Failed to Process: {summary['total_failed']} ({summary['total_failed_amount_icp']:.8f} ICP)")
 
         if summary['total_failed'] > 0:

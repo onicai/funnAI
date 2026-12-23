@@ -169,5 +169,9 @@ dfx canister --network $NETWORK call game_state_canister togglePauseWhitelistMai
 dfx canister --network $NETWORK call game_state_canister setLimitForCreatingMainerAdmin ...Types.MainerLimitInput...
 ```
 
+GameState refuses a new mAIner, paid or unlocked, once the number of created mAIners has reached
+the limit. A mAIner that is paid but not created yet does not count. The buffer
+(`setBufferMainerCreation`) only makes the website stop offering new mAIners that much earlier.
+
 
 

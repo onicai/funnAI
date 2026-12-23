@@ -46,7 +46,7 @@ echo -n "MAINER_SHARE_AGENT_0001        = $MAINER_SHARE_AGENT_0001 - "; dfx cani
 | [Challenger](#upgrade-the-challenger)                                                        | No      | Stop its timer and wait until its running work is finished                              | No canister calls it                                                                                                                           |
 | [Treasury](#upgrade-the-treasury-canister)                                                   | No      | Check that the ICP to FUNNAI conversion is off                                          | ICP still arrives in its account while it is stopped; only a notification fails, and nothing uses the list that it fills                       |
 | [Api](#upgrade-the-api-canister)                                                             | No      | Avoid 00:00 UTC, when it computes the daily metric                                      | Only the website reads it                                                                                                                      |
-| [mAIners](#upgrade-the-mainers)                                                              | No      | Nothing                                                                                 | Each mAIner is offline only briefly and loses one answer at most                                                                               |
+| [mAIners](#upgrade-the-mainers)                                                              | No      | Close the marketplace                                                                   | Each mAIner is offline only briefly and loses one answer at most                                                                               |
 | [ArchiveChallenges](#upgrade-the-archivechallenges-canister)                                 | No      | Nothing                                                                                 | The GameState keeps the data and tries again                                                                                                   |
 | [ckSigner](#upgrade-the-cksigner-canister)                                                   | No      | Nothing                                                                                 | Nothing in funnAI calls it; outside users may have to retry                                                                                    |
 | [Backend](#upgrade-the-funnai_backend)                                                       | No      | Nothing                                                                                 | It holds only login logs, chat settings and top-up records                                                                                     |
@@ -348,7 +348,8 @@ dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setMarketplaceOpenAdm
 dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setMarketplaceOpenAdmin '(true)'
 ```
 
-Open it only when the protocol is not paused and the mAInerCreator runs. Then turn on the flag of the website.
+Open it only when the protocol is not paused, the mAInerCreator runs and no
+[mAIner upgrade](#upgrade-the-mainers) is running. Then turn on the flag of the website.
 
 ### Purchases that failed
 
@@ -842,6 +843,7 @@ dfx canister --network $NETWORK call $SUBNET_0_1_SHARE_SERVICE add_llm_canister 
 
 # register all the ShareAgent mAIners, by upgrading them via GameState > mAInerCreator
 # -> This will take care of all proper registrations
+# Close the marketplace first: see "Upgrade the mAIners"
 MAINER=...
 # snapshot
 dfx canister --network $NETWORK stop $MAINER
@@ -2364,6 +2366,23 @@ If you want to do it all manually, follow these steps:
 
 # Upgrade the mAIners
 
+> 🚨 **Close the marketplace before every upgrade or reinstall of mAIners**, also when you call
+> `upgradeMainerControllerAdmin` or `reinstallMainerControllerAdmin` yourself. With a GameState of release-25 or
+> older this is required. With a newer one, a purchase during the round can still fail, and the buyer then pays
+> two ledger fees.
+>
+> 1. [Close the sale of new mAIners and the marketplace](#close-the-sale-of-new-mainers-and-the-marketplace), both
+>    steps.
+> 2. Upgrade or reinstall the mAIners.
+> 3. Wait 5 minutes after the last call, so that a call that timed out has also reached the mAInerCreator.
+> 4. Stop and start the mAInerCreator (`$SUBNET_0_1_MAINER_CREATOR`). It only stops once every upgrade it started
+>    has ended. If the stop times out, one is still running: repeat the stop.
+> 5. [Verify the health and the hash](#verify-mainers-health--hash) of each mAIner, and that its timer runs:
+>    `#Running` in the GameState does not prove it. If one failed, find the error in the log of the mAInerCreator
+>    and remove its cause, repeat the operation, then steps 3 to 5. If it fails again, stop and decide first how to
+>    go on.
+> 6. Open again what was open before.
+
 > 🚨 **`upgrade_mainers.sh` cannot upgrade the ShareAgents on prd.** They have the mAInerCreator as
 > their sole controller, so `dfx canister stop` and `snapshot create` fail with a bare
 > authorization error. Nothing makes the maintainers controllers again at the moment: see
@@ -2632,6 +2651,41 @@ run** first - scanning every mAIner it is about to process, summing the ICP requ
 and stopping with instructions if the top-up account is short. It stops rather than
 discovering the shortfall at mAIner 400, because a mAIner that fails mid-rollout is
 left with its timer stopped and its owner not earning.
+
+### A payment whose top-up or creation failed
+
+GameState redeems a payment once: it records the ledger block before any funds move. When
+nothing moved, or when the mAIner did not accept the cycles of a FUNNAI top-up, it takes that
+record back and the player can call again with the same block. After any other failure the
+record stays, and each next call gets `Already redeemd ...`. An admin then settles it, with the
+deploy identity, once the failed call has ended. All of these are update calls:
+
+```bash
+BLOCK=<ledger block of the payment>
+IDENTITY=$(awk 'NF && substr($1,1,1) != "#" {print $1; exit}' .icp-identity)
+: ${IDENTITY:?no deploy identity in .icp-identity}
+
+# 1. Who redeemed it, when, and for what
+dfx canister --identity $IDENTITY --network $NETWORK call $SUBNET_0_1_GAMESTATE getRedeemedTransactionBlockAdmin "(record { paymentTransactionBlockId = $BLOCK : nat64 })"
+
+# 2. Did the player get it after all? Check the cycles of the mAIner, or the mAIners of the player.
+#    Stop here if so, also when a creation left a mAIner with status Paid: that payment is done.
+
+# 3. Make the payment redeemable again
+dfx canister --identity $IDENTITY --network $NETWORK call $SUBNET_0_1_GAMESTATE removeRedeemedTransactionBlockAdmin "(record { paymentTransactionBlockId = $BLOCK : nat64 })"
+```
+
+4. Redeem it again:
+   - A top-up that the owner paid: `completeTopUpCyclesForMainerAgentAdmin`, with the block and
+     the mAIner's entry. The player can also call again.
+   - A top-up that someone else paid: `topUpCyclesForAnyMainerAgent`.
+   - A creation: the player calls again.
+
+Step 4 handles the payment a second time, so it takes ICP or cycles from GameState again: the
+person runs it. What the first try did not deliver stayed with GameState. The exception is
+ICP that reached the CMC without a `notify_top_up`: the log of GameState shows its block, and
+`dfx ledger --identity $IDENTITY --network ic notify top-up <block> <GameState id>` turns it into
+cycles for GameState.
 
 ## Using script
 
