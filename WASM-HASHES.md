@@ -47,7 +47,7 @@ Every deploy updates these tables: `release` is the release that holds the deplo
 
 | canister                | canister-id                   | source                    | release                      | deployed   | module hash                                                      |
 | ----------------------- | ----------------------------- | ------------------------- | ---------------------------- | ---------- | ---------------------------------------------------------------- |
-| GameState               | `r5m5y-diaaa-aaaaa-qanaa-cai` | PoAIW `c9bac46` (A)       | release-25                   | 2026-12-22 | de1706b826299beafaf31656b7b06070d0bd3ecab1a83f07b1b27aa7f851071c |
+| GameState               | `r5m5y-diaaa-aaaaa-qanaa-cai` | PoAIW `df926ef` (A)       | release-26                   | 2026-12-23 | eddf9e6570cd437f3cfa4b13c0cc733020a7eb68203a86186de3fb3ece832aa2 |
 | Challenger              | `rtoqq-yyaaa-aaaaa-qanba-cai` | PoAIW `c69ed39` (A)       | release-20                   | unknown    | 47f386b76144ef1a0fccd20608c099de7c83480a9a7e87a8ae1fa64b10f97db1 |
 | Judge                   | `qmgdh-3aaaa-aaaaa-qanfq-cai` | PoAIW `c69ed39` (A)       | release-20                   | unknown    | 24ade07da97f8e6026c15b150f81e6486360025fc846cf2eefa74bb195f7edd6 |
 | mAInerCreator           | `r2n3m-oqaaa-aaaaa-qanaq-cai` | PoAIW `c69ed39` (A)       | release-20                   | 2026-08-25 | 6441d67f73af48d06e06106db1ce6f23eaf7d7c7782f352accead7a9a622d52d |
@@ -91,7 +91,7 @@ Source repositories:
 | repo                                         | commit                                     |
 | -------------------------------------------- | ------------------------------------------ |
 | https://github.com/onicai/PoAIW              | `c69ed39e370529ff3348f00b53d0ce6a542e0ced` |
-| https://github.com/onicai/PoAIW (GameState)  | `c9bac46d41374c11775f700f6300acf1c1e85095` |
+| https://github.com/onicai/PoAIW (GameState)  | `df926ef43d36f69a4bbf6501f0294aeedb0c5fc0` |
 | https://github.com/onicai/PoAIW (Treasury)   | `a493db163a16f689c98d007d44b80a9fefcb290f` |
 | https://github.com/onicai/funnAI (Frontend)  | `c7875b6c90b36cfdbd6caa0e99c0c43f73e45e2c` |
 | https://github.com/onicai/funnAI (Backend)   | `274e9123d5e533f85c215b0b0f4e5dc5cc3b283c` |
@@ -133,10 +133,10 @@ make docker-build-base      # the toolchain image, shared by A and B
 make docker-verify-wasm VERIFY_NETWORK=prd   # builds, reads the deployed hash, prints MATCH / MISMATCH
 ```
 
-GameState is built from `c9bac46` (release-25, safer marketplace purchases):
+GameState is built from `df926ef` (release-26, payment, creation and marketplace fee handling):
 
 ```bash
-cd PoAIW && git checkout c9bac46
+cd PoAIW && git checkout df926ef
 cd src/GameState
 make docker-build-base
 make docker-verify-wasm VERIFY_NETWORK=prd
