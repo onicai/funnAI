@@ -657,7 +657,8 @@ can't be a target.
 ## Roll back the GameState
 
 Only when the upgrade went wrong. Loads the snapshot taken just before the install: the old wasm and
-its state.
+its state. Keep the protocol paused, and check the [rewards that were not paid](#rewards-that-were-not-paid) first:
+the ones that waited in the snapshot can have been paid since.
 
 ```bash
 dfx canister --network $NETWORK snapshot list $SUBNET_0_1_GAMESTATE
