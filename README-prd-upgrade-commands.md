@@ -210,6 +210,10 @@ dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE togglePauseProtocolFl
 > **Before the upgrade:** close the [marketplace](#the-marketplace-switch) and wait 5 minutes, because a pause does
 > not stop its sales. Then [pause the protocol](#which-upgrades-need-a-protocol-pause). Open the marketplace again
 > after the pause, if it was open.
+>
+> **The first upgrade to release-27 or later:** deploy the website of the same round first. It refuses a token swap
+> that gives less than the [minimum top-up](README-prd-settings.md#minimum-payment-for-a-mainer-top-up) before the
+> swap is made. With the older website, the player pays, and an admin has to complete the top-up.
 
 ```bash
 # Verify correct network & canister settings !
