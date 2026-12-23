@@ -177,6 +177,7 @@ dfx canister --network $NETWORK call $SUBNET_0_1_SHARE_SERVICE getChallengeQueue
 dfx canister --network $NETWORK call $SUBNET_0_1_SHARE_SERVICE stopTimerExecutionAdmin
 # Wait until every "calling respondToChallengeDoIt_" is followed by a "returned from addChallengeResponseToShareAgent"
 # or an error. A job usually takes less than 2 minutes. Then wait 1 more minute, for the mAIner to submit the answer.
+# On prd the log can reach back less than 1 minute, so no lines does not mean no running work: watch it for 4 minutes.
 dfx canister --network $NETWORK logs $SUBNET_0_1_SHARE_SERVICE | grep -E "calling respondToChallengeDoIt_|returned from addChallengeResponseToShareAgent|threw|processRespondingToChallenge error" | cut -c1-200 | tail
 
 # 3. Judge
@@ -187,6 +188,7 @@ dfx canister --network $NETWORK call $SUBNET_0_1_JUDGE         getIsProcessingSu
 # Then wait until every "calling judgeChallengeResponseDoIt_" is followed by a "returned from addScoredResponse"
 # or an error. A job usually takes 1 to 2 minutes, and can take 4. If the call to the LLM itself fails, no such line
 # follows: 10 minutes after its start, count the job as ended.
+# This log is short too, about 90 seconds on prd: watch it for 4 minutes after the stop.
 dfx canister --network $NETWORK logs $SUBNET_0_1_JUDGE | grep -E "calling judgeChallengeResponseDoIt_|returned from addScoredResponse|processSubmission error" | cut -c1-200 | tail
 
 # -> pause is next step
