@@ -47,7 +47,7 @@ Every deploy updates these tables: `release` is the release that holds the deplo
 
 | canister                | canister-id                   | source                    | release                      | deployed   | module hash                                                      |
 | ----------------------- | ----------------------------- | ------------------------- | ---------------------------- | ---------- | ---------------------------------------------------------------- |
-| GameState               | `r5m5y-diaaa-aaaaa-qanaa-cai` | PoAIW `df926ef` (A)       | release-26                   | 2026-12-23 | eddf9e6570cd437f3cfa4b13c0cc733020a7eb68203a86186de3fb3ece832aa2 |
+| GameState               | `r5m5y-diaaa-aaaaa-qanaa-cai` | PoAIW `ea30e0c` (A)       | release-27                   | 2026-12-23 | 0e01061c7625293531f9da507413a20dc7b1b9c51dc7a67b1f7899bf4d7cbe2a |
 | Challenger              | `rtoqq-yyaaa-aaaaa-qanba-cai` | PoAIW `c69ed39` (A)       | release-20                   | unknown    | 47f386b76144ef1a0fccd20608c099de7c83480a9a7e87a8ae1fa64b10f97db1 |
 | Judge                   | `qmgdh-3aaaa-aaaaa-qanfq-cai` | PoAIW `c69ed39` (A)       | release-20                   | unknown    | 24ade07da97f8e6026c15b150f81e6486360025fc846cf2eefa74bb195f7edd6 |
 | mAInerCreator           | `r2n3m-oqaaa-aaaaa-qanaq-cai` | PoAIW `c69ed39` (A)       | release-20                   | 2026-08-25 | 6441d67f73af48d06e06106db1ce6f23eaf7d7c7782f352accead7a9a622d52d |
@@ -57,7 +57,7 @@ Every deploy updates these tables: `release` is the release that holds the deplo
 | ShareService controller | `rilmv-caaaa-aaaaa-qandq-cai` | PoAIW `c69ed39` (B)       | release-20                   | 2026-10-05 | ce262a7b1167a86204d4f80273b05b7b299df852a99e6c3134e1f22dd41199d7 |
 | Token Ledger (FUNNAI)   | `vpyot-zqaaa-aaaaa-qavaq-cai` | DFINITY release (D)       | ledger-suite-icrc-2025-01-07 | unknown    | 3b03d1bb1145edbcd11101ab2788517bc0f427c3bd7b342b9e3e7f42e29d5822 |
 | Token Index             | `mziuv-biaaa-aaaaa-qccrq-cai` | DFINITY release (D)       | ledger-suite-icrc-2025-01-07 | unknown    | e155db9d06b6147ece4f9defe599844f132a7db21693265671aa6ac60912935f |
-| Frontend                | `vizih-uiaaa-aaaaa-qavaa-cai` | funnAI `c7875b6` (E)      | release-3                    | 2026-12-23 | see E: verify the assets, not the module hash                    |
+| Frontend                | `vizih-uiaaa-aaaaa-qavaa-cai` | funnAI `88868cd` (E)      | release-4                    | 2026-12-23 | see E: verify the assets, not the module hash                    |
 | Backend                 | `6wp2z-paaaa-aaaaa-qau7q-cai` | funnAI `274e912` (E)      | none                         | unknown    | 9fca8da6b78fe5c4aa0957596c28c32ebe90bdb16573c64880809577aca688cb |
 
 ### LLM canisters
@@ -91,9 +91,9 @@ Source repositories:
 | repo                                         | commit                                     |
 | -------------------------------------------- | ------------------------------------------ |
 | https://github.com/onicai/PoAIW              | `c69ed39e370529ff3348f00b53d0ce6a542e0ced` |
-| https://github.com/onicai/PoAIW (GameState)  | `df926ef43d36f69a4bbf6501f0294aeedb0c5fc0` |
+| https://github.com/onicai/PoAIW (GameState)  | `ea30e0c7e5e767c0071450b5b3b7c34c11e15087` |
 | https://github.com/onicai/PoAIW (Treasury)   | `a493db163a16f689c98d007d44b80a9fefcb290f` |
-| https://github.com/onicai/funnAI (Frontend)  | `c7875b6c90b36cfdbd6caa0e99c0c43f73e45e2c` |
+| https://github.com/onicai/funnAI (Frontend)  | `88868cd5ccee991f199c47a8e05b4735a70dbee9` |
 | https://github.com/onicai/funnAI (Backend)   | `274e9123d5e533f85c215b0b0f4e5dc5cc3b283c` |
 | https://github.com/onicai/llama_cpp_canister | tag `v0.23.0` (`7d3d580`)                  |
 
@@ -116,8 +116,8 @@ gh release download release-22 --repo onicai/PoAIW --dir release-22 --pattern 'f
 And the website:
 
 ```bash
-gh release download release-3 --repo onicai/funnAI --dir release-3 --pattern '*dist*' --pattern SHA256SUMS
-(cd release-3 && shasum -a 256 --ignore-missing -c SHA256SUMS && tar -xJf funnai_frontend_dist.tar.xz && cd dist && shasum -a 256 -c ../dist.sha256)
+gh release download release-4 --repo onicai/funnAI --dir release-4 --pattern '*dist*' --pattern SHA256SUMS
+(cd release-4 && shasum -a 256 --ignore-missing -c SHA256SUMS && tar -xJf funnai_frontend_dist.tar.xz && cd dist && shasum -a 256 -c ../dist.sha256)
 ```
 
 In A to E, start each block in the directory that holds your clones, unless the text says
@@ -133,10 +133,10 @@ make docker-build-base      # the toolchain image, shared by A and B
 make docker-verify-wasm VERIFY_NETWORK=prd   # builds, reads the deployed hash, prints MATCH / MISMATCH
 ```
 
-GameState is built from `df926ef` (release-26, payment, creation and marketplace fee handling):
+GameState is built from `ea30e0c` (release-27, unpaid rewards, failed payouts, minimum top-up and reservations):
 
 ```bash
-cd PoAIW && git checkout df926ef
+cd PoAIW && git checkout ea30e0c
 cd src/GameState
 make docker-build-base
 make docker-verify-wasm VERIFY_NETWORK=prd
@@ -201,7 +201,7 @@ curl -sL https://github.com/dfinity/ic/releases/download/ledger-suite-icrc-2025-
 ### E. Frontend and Backend
 
 ```bash
-git clone https://github.com/onicai/funnAI.git && cd funnAI && git checkout c7875b6
+git clone https://github.com/onicai/funnAI.git && cd funnAI && git checkout 88868cd
 cd src/funnai_backend
 make docker-build-base
 make docker-verify-wasm VERIFY_NETWORK=prd   # MATCH / MISMATCH
@@ -214,6 +214,6 @@ The frontend is an asset canister. Its module hash is DFINITY's stock asset-cani
 and says nothing about the UI. `docker-verify-frontend` builds `dist/` and checks that every
 file is served bit for bit at https://vizih-uiaaa-aaaaa-qavaa-cai.icp0.io.
 
-The backend is unchanged since `274e912`, so `c7875b6` reproduces it too.
+The backend is unchanged since `274e912`, so `88868cd` reproduces it too.
 
-Frontend `out/dist.fingerprint` at `c7875b6`: `07b2454810ea8ef15b9dd0cb20fb09a26b0b23d439c5689569578fa7e6ad1f16`
+Frontend `out/dist.fingerprint` at `88868cd`: `0afbb675ea42fe7ce5d23fd7311cafdb84948914c5aa594926143097724d71c1`
