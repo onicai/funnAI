@@ -9,7 +9,7 @@ commits below (verified 2026-10-05).** The 9 LLM canisters were upgraded to
 llama_cpp_canister v0.23.0 on 2026-11-25. Their hash is the one the v0.23.0 release build
 produced; nobody has rebuilt it independently yet. The Treasury was upgraded to PoAIW
 `release-22` on 2026-12-21, and the GameState to `release-25` on 2026-12-22, each with the wasm
-that CI built for the release. The website runs the files of funnAI `release-2` since 2026-12-22.
+that CI built for the release. The website runs the files of funnAI `release-3` since 2026-12-23.
 
 ## Verify with your AI agent
 
@@ -53,7 +53,7 @@ Every deploy updates these tables: `release` is the release that holds the deplo
 | ShareService controller | `rilmv-caaaa-aaaaa-qandq-cai` | PoAIW `c69ed39` (B)       | release-20                   | 2026-10-05 | ce262a7b1167a86204d4f80273b05b7b299df852a99e6c3134e1f22dd41199d7 |
 | Token Ledger (FUNNAI)   | `vpyot-zqaaa-aaaaa-qavaq-cai` | DFINITY release (D)       | ledger-suite-icrc-2025-01-07 | unknown    | 3b03d1bb1145edbcd11101ab2788517bc0f427c3bd7b342b9e3e7f42e29d5822 |
 | Token Index             | `mziuv-biaaa-aaaaa-qccrq-cai` | DFINITY release (D)       | ledger-suite-icrc-2025-01-07 | unknown    | e155db9d06b6147ece4f9defe599844f132a7db21693265671aa6ac60912935f |
-| Frontend                | `vizih-uiaaa-aaaaa-qavaa-cai` | funnAI `8b80b0c` (E)      | release-2                    | 2026-12-22 | see E: verify the assets, not the module hash                    |
+| Frontend                | `vizih-uiaaa-aaaaa-qavaa-cai` | funnAI `c7875b6` (E)      | release-3                    | 2026-12-23 | see E: verify the assets, not the module hash                    |
 | Backend                 | `6wp2z-paaaa-aaaaa-qau7q-cai` | funnAI `274e912` (E)      | none                         | unknown    | 9fca8da6b78fe5c4aa0957596c28c32ebe90bdb16573c64880809577aca688cb |
 
 ### LLM canisters
@@ -111,8 +111,8 @@ gh release download release-22 --repo onicai/PoAIW --dir release-22 --pattern 'f
 And the website:
 
 ```bash
-gh release download release-2 --repo onicai/funnAI --dir release-2 --pattern '*dist*' --pattern SHA256SUMS
-(cd release-2 && shasum -a 256 --ignore-missing -c SHA256SUMS && tar -xJf funnai_frontend_dist.tar.xz && cd dist && shasum -a 256 -c ../dist.sha256)
+gh release download release-3 --repo onicai/funnAI --dir release-3 --pattern '*dist*' --pattern SHA256SUMS
+(cd release-3 && shasum -a 256 --ignore-missing -c SHA256SUMS && tar -xJf funnai_frontend_dist.tar.xz && cd dist && shasum -a 256 -c ../dist.sha256)
 ```
 
 ### A. PoAIW Motoko canisters
@@ -176,7 +176,7 @@ curl -sL https://github.com/dfinity/ic/releases/download/ledger-suite-icrc-2025-
 ### E. Frontend and Backend
 
 ```bash
-git clone https://github.com/onicai/funnAI.git && cd funnAI && git checkout 8b80b0c
+git clone https://github.com/onicai/funnAI.git && cd funnAI && git checkout c7875b6
 cd src/funnai_backend
 make docker-build-base
 make docker-verify-wasm VERIFY_NETWORK=prd   # MATCH / MISMATCH
@@ -189,6 +189,6 @@ The frontend is an asset canister. Its module hash is DFINITY's stock asset-cani
 and says nothing about the UI. `docker-verify-frontend` builds `dist/` and checks that every
 file is served bit for bit at https://vizih-uiaaa-aaaaa-qavaa-cai.icp0.io.
 
-The backend is unchanged since `274e912`, so `8b80b0c` reproduces it too.
+The backend is unchanged since `274e912`, so `c7875b6` reproduces it too.
 
-Frontend `out/dist.fingerprint` at `8b80b0c`: `b1f7ca88f65e49c0ab997c06b086a813e6d8fc928b281a994b2241f0954fcecf`
+Frontend `out/dist.fingerprint` at `c7875b6`: `07b2454810ea8ef15b9dd0cb20fb09a26b0b23d439c5689569578fa7e6ad1f16`
