@@ -150,8 +150,9 @@ shasum -a 256 $RELEASE_DIR/$NAME.wasm
 
 ## Record the deploy
 
-After a deploy to prd, update the row of the canister in [WASM-HASHES.md](WASM-HASHES.md) through a PR: source
-commit, release, deploy date and module hash.
+After a deploy to prd, update [WASM-HASHES.md](WASM-HASHES.md) through a PR: the row of the canister (source
+commit, release, deploy date and module hash), its commit in the source table and the build steps, and the status
+text at the top.
 
 # stop timers of protocol canisters
 
