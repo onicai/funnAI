@@ -37,7 +37,7 @@ echo -n "MAINER_SHARE_AGENT_0001        = $MAINER_SHARE_AGENT_0001 - "; dfx cani
 
 | Canister                                                                                     | Pause?  | Before the upgrade                                                                      | Why                                                                                                                                            |
 | -------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| [GameState](#upgrade-the-gamestate)                                                          | **Yes** | Pause the protocol                                                                      | Every other protocol canister depends on it, and the website checks the pause before it takes a payment                                        |
+| [GameState](#upgrade-the-gamestate)                                                          | **Yes** | Close the marketplace and wait 5 minutes; pause the protocol                            | Every other protocol canister depends on it, and the website checks the pause before it takes a payment                                        |
 | [ShareService controller](#upgrade-the-shareservice)                                         | **Yes** | Pause the protocol; check that the sale of new mAIners is closed                        | To be on the safe side: during a pause, mAIners get no challenges, so they send no requests and pay no cycles for them                         |
 | [Judge](#upgrade-the-judge)                                                                  | **Yes** | Pause the protocol                                                                      | To be on the safe side: an answer that is being scored when the Judge stops is lost for good                                                   |
 | [Token Ledger (FUNNAI)](https://github.com/onicai/PoAIW/blob/main/src/TokenLedger/README.md) | **Yes** | Pause the protocol                                                                      | A reward that fails to mint is lost for good; the pause also keeps the website from taking FUNNAI for a top-up that the GameState cannot check |
@@ -143,7 +143,8 @@ didc check $RELEASE_DIR/$NAME.did $RELEASE_DIR/deployed-$NETWORK/$NAME.did && ec
 After the install:
 
 ```bash
-# Expect the same hash twice; dfx prints it with 0x in front. Otherwise STOP.
+# Expect the same hash twice; dfx prints it with 0x in front. Right after the install, a node can still give the
+# old one: read it again then. Otherwise STOP.
 dfx canister --network $NETWORK info $CANISTER | grep "Module hash"
 shasum -a 256 $RELEASE_DIR/$NAME.wasm
 ```
@@ -206,7 +207,9 @@ dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE togglePauseProtocolFl
 
 # upgrade the GameState
 
-> **Before the upgrade:** [pause the protocol](#which-upgrades-need-a-protocol-pause).
+> **Before the upgrade:** close the [marketplace](#the-marketplace-switch) and wait 5 minutes, because a pause does
+> not stop its sales. Then [pause the protocol](#which-upgrades-need-a-protocol-pause). Open the marketplace again
+> after the pause, if it was open.
 
 ```bash
 # Verify correct network & canister settings !
