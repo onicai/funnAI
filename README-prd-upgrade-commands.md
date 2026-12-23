@@ -35,23 +35,23 @@ echo -n "MAINER_SHARE_AGENT_0001        = $MAINER_SHARE_AGENT_0001 - "; dfx cani
 
 # Which upgrades need a protocol pause
 
-| Canister                                                                                     | Pause?  | Before the upgrade                                                                      | Why                                                                                                                                            |
-| -------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| [GameState](#upgrade-the-gamestate)                                                          | **Yes** | Close the marketplace and wait 5 minutes; pause the protocol                            | Every other protocol canister depends on it, and the website checks the pause before it takes a payment                                        |
-| [ShareService controller](#upgrade-the-shareservice)                                         | **Yes** | Pause the protocol; check that the sale of new mAIners is closed                        | To be on the safe side: during a pause, mAIners get no challenges, so they send no requests and pay no cycles for them                         |
-| [Judge](#upgrade-the-judge)                                                                  | **Yes** | Pause the protocol                                                                      | To be on the safe side: an answer that is being scored when the Judge stops is lost for good                                                   |
-| [Token Ledger (FUNNAI)](https://github.com/onicai/PoAIW/blob/main/src/TokenLedger/README.md) | **Yes** | Pause the protocol                                                                      | A reward that fails to mint is lost for good; the pause also keeps the website from taking FUNNAI for a top-up that the GameState cannot check |
-| [mAInerCreator](#upgrade-the-mainercreator)                                                  | No      | Close the sale of new mAIners and the marketplace                                       | A marketplace purchase during the stop fails, and the buyer pays two ledger fees                                                               |
-| [LLMs](#upgrade-an-existing-llm)                                                             | No      | One LLM at a time; prove the first one. Going back to before v0.23.0 needs a pause      | The script takes the LLM away from its controller first, and the other LLMs carry on                                                           |
-| [Challenger](#upgrade-the-challenger)                                                        | No      | Stop its timer and wait until its running work is finished                              | No canister calls it                                                                                                                           |
-| [Treasury](#upgrade-the-treasury-canister)                                                   | No      | Check that the ICP to FUNNAI conversion is off                                          | ICP still arrives in its account while it is stopped; only a notification fails, and nothing uses the list that it fills                       |
-| [Api](#upgrade-the-api-canister)                                                             | No      | Avoid 00:00 UTC, when it computes the daily metric                                      | Only the website reads it                                                                                                                      |
-| [mAIners](#upgrade-the-mainers)                                                              | No      | Close the marketplace                                                                   | Each mAIner is offline only briefly and loses one answer at most                                                                               |
-| [ArchiveChallenges](#upgrade-the-archivechallenges-canister)                                 | No      | Nothing                                                                                 | The GameState keeps the data and tries again                                                                                                   |
-| [ckSigner](#upgrade-the-cksigner-canister)                                                   | No      | Nothing                                                                                 | Nothing in funnAI calls it; outside users may have to retry                                                                                    |
-| [Backend](#upgrade-the-funnai_backend)                                                       | No      | Nothing                                                                                 | It holds only login logs, chat settings and top-up records                                                                                     |
-| [Frontend](#upgrade-the-funnai_frontend)                                                     | No      | Nothing                                                                                 | No canister depends on it                                                                                                                      |
-| [Token Index](https://github.com/onicai/PoAIW/blob/main/src/TokenIndex/README.md)            | No      | Nothing                                                                                 | Only the token history and the burn count wait                                                                                                 |
+| Canister                                                                                     | Pause?  | Before the upgrade                                                                 | Why                                                                                                                                               |
+| -------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [GameState](#upgrade-the-gamestate)                                                          | **Yes** | Close the marketplace and wait 5 minutes; pause the protocol                       | Every other protocol canister depends on it, and the website checks the pause before it takes a payment                                           |
+| [ShareService controller](#upgrade-the-shareservice)                                         | **Yes** | Pause the protocol; check that the sale of new mAIners is closed                   | To be on the safe side: during a pause, mAIners get no challenges, so they send no requests and pay no cycles for them                            |
+| [Judge](#upgrade-the-judge)                                                                  | **Yes** | Pause the protocol                                                                 | To be on the safe side: an answer that is being scored when the Judge stops is lost for good                                                      |
+| [Token Ledger (FUNNAI)](https://github.com/onicai/PoAIW/blob/main/src/TokenLedger/README.md) | **Yes** | Pause the protocol                                                                 | No rewards have to wait in the [list of unpaid rewards](#rewards-that-were-not-paid); the website takes no FUNNAI that the GameState cannot check |
+| [mAInerCreator](#upgrade-the-mainercreator)                                                  | No      | Close the sale of new mAIners and the marketplace                                  | A marketplace purchase during the stop fails, and the buyer pays two ledger fees                                                                  |
+| [LLMs](#upgrade-an-existing-llm)                                                             | No      | One LLM at a time; prove the first one. Going back to before v0.23.0 needs a pause | The script takes the LLM away from its controller first, and the other LLMs carry on                                                              |
+| [Challenger](#upgrade-the-challenger)                                                        | No      | Stop its timer and wait until its running work is finished                         | No canister calls it                                                                                                                              |
+| [Treasury](#upgrade-the-treasury-canister)                                                   | No      | Check that the ICP to FUNNAI conversion is off                                     | ICP still arrives in its account while it is stopped; only a notification fails, and nothing uses the list that it fills                          |
+| [Api](#upgrade-the-api-canister)                                                             | No      | Avoid 00:00 UTC, when it computes the daily metric                                 | Only the website reads it                                                                                                                         |
+| [mAIners](#upgrade-the-mainers)                                                              | No      | Close the marketplace                                                              | Each mAIner is offline only briefly and loses one answer at most                                                                                  |
+| [ArchiveChallenges](#upgrade-the-archivechallenges-canister)                                 | No      | Nothing                                                                            | The GameState keeps the data and tries again                                                                                                      |
+| [ckSigner](#upgrade-the-cksigner-canister)                                                   | No      | Nothing                                                                            | Nothing in funnAI calls it; outside users may have to retry                                                                                       |
+| [Backend](#upgrade-the-funnai_backend)                                                       | No      | Nothing                                                                            | It holds only login logs, chat settings and top-up records                                                                                        |
+| [Frontend](#upgrade-the-funnai_frontend)                                                     | No      | Nothing                                                                            | No canister depends on it                                                                                                                         |
+| [Token Index](https://github.com/onicai/PoAIW/blob/main/src/TokenIndex/README.md)            | No      | Nothing                                                                            | Only the token history and the burn count wait                                                                                                    |
 
 **Pause the protocol** means this whole procedure:
 
@@ -210,6 +210,10 @@ dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE togglePauseProtocolFl
 > **Before the upgrade:** close the [marketplace](#the-marketplace-switch) and wait 5 minutes, because a pause does
 > not stop its sales. Then [pause the protocol](#which-upgrades-need-a-protocol-pause). Open the marketplace again
 > after the pause, if it was open.
+>
+> **The first upgrade to release-27 or later:** deploy the website of the same round first. It refuses a token swap
+> that gives less than the [minimum top-up](README-prd-settings.md#minimum-payment-for-a-mainer-top-up) before the
+> swap is made. With the older website, the player pays, and an admin has to complete the top-up.
 
 ```bash
 # Verify correct network & canister settings !
@@ -297,6 +301,10 @@ dfx canister --network $NETWORK call   $SUBNET_0_1_GAMESTATE clearMarketplaceRes
 # with the marketplace closed, as on prd and testing on 2026-12-22. See "The marketplace switch".
 dfx canister --network $NETWORK call   $SUBNET_0_1_GAMESTATE getMarketplaceOpenFlag
 
+# The minimum payment for a mAIner top-up keeps its value too. The first upgrade to release-27 or later starts
+# with 0.1 ICP. On testing, set it to 0.01 ICP: see "Minimum payment for a mAIner top-up" in README-prd-settings.md.
+dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE getMinimumMainerTopUp
+
 # If needed, initialize the openSubmissionsQueue. 
 # -> Tyically not needed. Was created during introduction of new openSubmissionsQueue
 # -> Needed if getNumOpenSubmissionsAdmin > 0 , while getNumOpenSubmissionsForOpenChallengesAdmin = 0
@@ -354,6 +362,10 @@ dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setMarketplaceOpenAdm
 Open it only when the protocol is not paused, the mAInerCreator runs and no
 [mAIner upgrade](#upgrade-the-mainers) is running. Then turn on the flag of the website.
 
+A buyer needs the price plus two ledger fees (0.0002 ICP) in the account to reserve a mAIner. The GameState looks
+again every 30 seconds, and ends the reservation when the ICP is gone. An account can make three reservations per
+hour that don't end in a purchase; an upgrade of the GameState starts that count again.
+
 ### Purchases that failed
 
 A purchase that fails before the mAIner changes hands refunds the buyer, minus two ledger fees. Once the mAIner
@@ -403,12 +415,80 @@ ICP per call, without a memo, and it does not check what was sent before. So bef
 stayed, subtract the transfers of 10 ICP without a memo from the GameState to the Treasury since the first of them,
 and call it only when at least 10 ICP is left.
 
-Entries stay in the list, also when they are settled: `resolveMainerTransferFailureAdmin` is a query, so it
-stores nothing.
+Close an entry once nobody is owed anything any more. This sends nothing, and moves the entry to
+`getResolvedMainerTransferFailuresAdmin`. The older `resolveMainerTransferFailureAdmin` is a query, so it stores
+nothing.
+
+```bash
+# Expect Ok. InvalidId: there is no such entry
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE closeMainerTransferFailureAdmin '(record { transactionId = <transactionId> : nat; note = "<what was done>" })' --identity $IDENTITY
+```
 
 On prd the list was empty on 2026-12-22, before this version. On another network it can hold entries of release-24
 or older. Those mean something else: after `revokeAdminRoleOnMainerCanister failed`, without `for`, or
 `removeController failed`, check whether the seller was paid. Their texts have no amount, and their transfers no memo.
+
+## Rewards that were not paid
+
+The GameState records each FUNNAI reward before it sends it, and removes it once the token ledger confirms it.
+What did not arrive stays in this list, with the oldest 2,000 shown and the `total` of all:
+
+```bash
+dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE getUnpaidRewardsAdmin --identity $IDENTITY
+```
+
+An entry of a few seconds old is normal. Each time a challenge closes, the GameState sends up to 100 of the
+waiting rewards again. This does the same right away, and answers how many it started. It mints FUNNAI:
+
+```bash
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE sendUnpaidRewardsAdmin --identity $IDENTITY
+```
+
+`sentAt` says whether a reward can have been paid:
+
+| `sentAt`               | Meaning                                                | What to do                                                                      |
+| ---------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `null`                 | It was not paid. `lastError` has the ledger's reason   | Fix the reason; it is sent again                                                |
+| A time, under 23 h ago | The ledger's answer was lost, so it can have been paid | Nothing: sending it again is safe, because the ledger refuses the same transfer |
+| A time, longer ago     | The same, but the ledger no longer recognises it       | It is not sent again by itself. Look on the ledger, then resolve it             |
+
+To resolve rewards, look on the FUNNAI ledger for a mint to `owner` of `amount` with the memo `reward <id>`:
+
+```bash
+# It is on the ledger, or was paid in another way. Closes the entries, and sends nothing
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE resolveUnpaidRewardsAdmin '(record { ids = vec { <id> : nat }; isPaid = true; note = "<block>" })' --identity $IDENTITY
+
+# It is not on the ledger. The rewards are sent again, so a mistake here pays twice
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE resolveUnpaidRewardsAdmin '(record { ids = vec { <id> : nat }; isPaid = false; note = "<what you checked>" })' --identity $IDENTITY
+```
+
+**After a rollback of the GameState to a snapshot**, rewards that waited in the snapshot and were paid since then
+wait again, and the GameState would pay them a second time. Before you start it, compare the unpaid rewards from just
+before the snapshot with the ledger. Resolve the paid ones right after the start, while the protocol is paused.
+
+## Team payouts that failed
+
+The team's share of each payment is recorded in the same way. A payout that the ICP ledger refused, that is above
+the cap of 100 ICP, or whose answer was lost stays in this list:
+
+```bash
+dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE getFailedTeamPayoutsAdmin --identity $IDENTITY
+```
+
+- `Not sent`: the ICP is still in the GameState.
+- `Being sent right now`: the GameState waits for the ledger. Leave it alone, however long it takes: it can't be
+  closed, and paying it by hand could pay it twice.
+- `Unknown if sent`, or `On its way` for more than a minute: look on the ICP ledger for a transfer from the
+  GameState to the team wallet with the payment block as memo.
+
+The GameState has no method that sends such a payout later. Once it is settled, close it. That sends nothing:
+
+```bash
+dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE closeFailedTeamPayoutAdmin '(record { paymentTransactionBlockId = <block> : nat64; note = "<what was done>" })' --identity $IDENTITY
+
+# The rewards and team payouts that were closed
+dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE getClosedPayoutsAdmin --identity $IDENTITY
+```
 
 ## Cycles for dApps (buyCycles) in the GameState
 
@@ -589,7 +669,8 @@ can't be a target.
 ## Roll back the GameState
 
 Only when the upgrade went wrong. Loads the snapshot taken just before the install: the old wasm and
-its state.
+its state. Keep the protocol paused, and check the [rewards that were not paid](#rewards-that-were-not-paid) first:
+the ones that waited in the snapshot can have been paid since.
 
 ```bash
 dfx canister --network $NETWORK snapshot list $SUBNET_0_1_GAMESTATE
@@ -2692,6 +2773,9 @@ dfx canister --identity $IDENTITY --network $NETWORK call $SUBNET_0_1_GAMESTATE 
 # 3. Make the payment redeemable again
 dfx canister --identity $IDENTITY --network $NETWORK call $SUBNET_0_1_GAMESTATE removeRedeemedTransactionBlockAdmin "(record { paymentTransactionBlockId = $BLOCK : nat64 })"
 ```
+
+A payment below the minimum for a top-up was never redeemed, so step 1 finds nothing. See "Minimum
+payment for a mAIner top-up" in [README-prd-settings.md](README-prd-settings.md).
 
 4. Redeem it again:
    - A top-up that the owner paid: `completeTopUpCyclesForMainerAgentAdmin`, with the block and

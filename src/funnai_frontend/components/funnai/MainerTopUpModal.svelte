@@ -13,7 +13,7 @@
   import { createAnonymousActorHelper } from "../../helpers/utils/actorUtils";
   import { MIN_AMOUNT, MAX_AMOUNT, CELEBRATION_DURATION, CELEBRATION_ENABLED } from "../../helpers/config/topUpConfig";
   import { getIsProtocolActive } from "../../helpers/gameState";
-  import { assertStillOwnsMainer } from "../../helpers/bulkMainerTopUp";
+  import { assertStillOwnsMainer, icpAmountToE8s } from "../../helpers/bulkMainerTopUp";
   import { mainerHealthService } from "../../helpers/mainerHealthService";
   import ICPSwapService, { type SwapArgs, type DepositAndSwapArgs } from "../../helpers/icpswapService";
   import { WalletDataService } from "../../helpers/WalletDataService";
@@ -619,15 +619,27 @@
         console.log("Total needed: ", (amountBigInt + tokenFee).toString());
         console.log("Has enough? ", balance >= (amountBigInt + tokenFee));
         
+        // The inputs can still change while this waits
+        const [token, amountIn, fee] = [selectedToken, amountBigInt, tokenFee];
+        // The GameState doesn't redeem a payment below the minimum, and a swap can't be undone
+        const minIcpE8s = icpAmountToE8s(MIN_AMOUNT.toString(), icpToken.decimals);
+        const quote = await ICPSwapService.getQuoteWithAutoDirection(token.pools[0], token.canister_id, (amountIn - fee).toString()); // the swap takes the fee off
+        if (!quote || !('ok' in quote)) {
+          throw new Error(`Couldn't get the price of ${token.symbol} in ICP. Nothing was swapped. Please try again.`);
+        }
+        if (BigInt(quote.ok) - 2n * BigInt(icpToken.fee_fixed) < minIcpE8s) {
+          throw new Error(`This amount of ${token.symbol} is worth less than ${MIN_AMOUNT} ICP, the minimum for a top-up. Nothing was swapped.`);
+        }
+
         // Note: zeroForOne is now determined automatically by ICPSwapService based on pool metadata
         const args : DepositAndSwapArgs = {
-          tokenInFee: tokenFee,
-          amountIn: amountBigInt.toString(), // Convert amount to smallest unit (e8s)
+          tokenInFee: fee,
+          amountIn: amountIn.toString(), // Convert amount to smallest unit (e8s)
           zeroForOne: true, // This will be overridden by ICPSwapService based on actual pool token order
           amountOutMinimum: "0",
           tokenOutFee: BigInt(icpToken.fee_fixed)
         };
-        const swapResult = await ICPSwapService.approveAndSwap(selectedToken, selectedToken.pools[0], args, selectedToken.pools[0]);
+        const swapResult = await ICPSwapService.approveAndSwap(token, token.pools[0], args, token.pools[0]);
         console.log("Swap result: ", swapResult);
         
         if (swapResult && typeof swapResult === 'object' && 'ok' in swapResult) {
@@ -649,6 +661,10 @@
             icpBalance = await loadBalance(true);
           };
           console.log("ICP Balance: ", icpBalance);
+          
+          if (icpToTransfer < minIcpE8s) {
+            throw new Error(`The swap gave less than ${MIN_AMOUNT} ICP, the minimum for a top-up. The ICP is in your wallet.`);
+          }
           
           await assertStillOwnsMainer(canisterId, "Your tokens were swapped to ICP, which is in your wallet.");
           result = await IcrcService.transfer(

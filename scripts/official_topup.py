@@ -100,6 +100,7 @@ PREFLIGHT_PROGRESS_EVERY = 25
 
 # Round payments up to this granularity, and never send more than the cap in one go.
 ICP_GRANULARITY = 0.05
+DEFAULT_MIN_ICP_PER_TOPUP = 0.1  # GameState's default, for when its setting can't be read
 MAX_ICP_PER_TOPUP = 2.0
 
 LEDGER_DID = """
@@ -235,6 +236,20 @@ def get_topup_bonus_percent(network: str, gamestate: str) -> int:
     return 0
 
 
+def get_minimum_topup_icp(network: str, gamestate: str) -> float:
+    """GameState refuses to redeem a payment below this."""
+    try:
+        r = _run(["dfx", "canister", "--network", network, "call", "--query",
+                  gamestate, "getMinimumMainerTopUp"])
+        m = re.search(r"Ok\s*=\s*([\d_]+)", r.stdout or "")
+        if m:
+            return int(m.group(1).replace("_", "")) / 1e8
+    except subprocess.CalledProcessError:
+        pass
+    log_message(f"Could not read the minimum top-up; assuming {DEFAULT_MIN_ICP_PER_TOPUP} ICP", "WARNING")
+    return DEFAULT_MIN_ICP_PER_TOPUP
+
+
 def get_protocol_fees_cut(network: str, gamestate: str) -> int:
     """
     Percent of an incoming ICP payment the protocol keeps for operational expenses
@@ -271,12 +286,12 @@ def effective_cycles_per_icp(cycles_per_icp: float, bonus_percent: int,
 
 
 def icp_needed_for(cycles_shortfall: float, cycles_per_icp: float, bonus_percent: int,
-                   fees_cut_percent: int = 10) -> float:
-    """ICP to buy `cycles_shortfall` cycles, rounded up to ICP_GRANULARITY and capped."""
+                   fees_cut_percent: int = 10, min_icp: float = DEFAULT_MIN_ICP_PER_TOPUP) -> float:
+    """ICP to buy `cycles_shortfall` cycles, rounded up to ICP_GRANULARITY, within the minimum and the cap."""
     effective = effective_cycles_per_icp(cycles_per_icp, bonus_percent, fees_cut_percent)
     raw = cycles_shortfall / effective
     rounded = math.ceil(raw / ICP_GRANULARITY) * ICP_GRANULARITY
-    return min(max(rounded, ICP_GRANULARITY), MAX_ICP_PER_TOPUP)
+    return min(max(rounded, min_icp), MAX_ICP_PER_TOPUP)
 
 
 # --------------------------------------------------------------------------------
@@ -381,8 +396,9 @@ def official_topup(network: str, gamestate: str, target_mainer: str,
     cycles_per_icp = get_cycles_per_icp(network)
     bonus = get_topup_bonus_percent(network, gamestate)
     fees_cut = get_protocol_fees_cut(network, gamestate)
+    min_icp = get_minimum_topup_icp(network, gamestate)
     amount_icp = icp if icp is not None else icp_needed_for(
-        shortfall, cycles_per_icp, bonus, fees_cut)
+        shortfall, cycles_per_icp, bonus, fees_cut, min_icp)
     e8s = int(round(amount_icp * 1e8))
     expected = amount_icp * effective_cycles_per_icp(cycles_per_icp, bonus, fees_cut)
 
@@ -392,6 +408,11 @@ def official_topup(network: str, gamestate: str, target_mainer: str,
         f"~= {expected/1e9:,.0f} B cycles",
         "INFO",
     )
+
+    if e8s < round(min_icp * 1e8):
+        log_message(f"{target_mainer}: nothing paid. GameState takes no top-up below "
+                    f"{min_icp} ICP", "ERROR")
+        return False
 
     if dry_run:
         log_message(f"DRY RUN: would transfer {e8s} e8s with a memo bound to "
@@ -467,6 +488,7 @@ def preflight_topup_budget(network: str, gamestate: str, addresses: list,
         cycles_per_icp = get_cycles_per_icp(network)
         bonus = get_topup_bonus_percent(network, gamestate)
         fees_cut = get_protocol_fees_cut(network, gamestate)
+        min_icp = get_minimum_topup_icp(network, gamestate)
     except Exception as e:
         log_message(f"Pre-flight: could not read conversion rate/bonus: {e}", "WARNING")
         return True, {"skipped": True}
@@ -506,7 +528,7 @@ def preflight_topup_budget(network: str, gamestate: str, addresses: list,
             continue
         spend_after = predict_spendable_after_snapshot(state)
         if spend_after < INSTALL_CODE_SPENDABLE_NEED:
-            icp = icp_needed_for(target_spendable - spend_after, cycles_per_icp, bonus, fees_cut)
+            icp = icp_needed_for(target_spendable - spend_after, cycles_per_icp, bonus, fees_cut, min_icp)
             need_topup.append((addr, spend_after, icp))
             total_icp += icp
 
