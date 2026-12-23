@@ -23,6 +23,13 @@ const marketplaceDisabledError = () => ({
   error: MARKETPLACE_DISABLED_MESSAGE,
 });
 
+// The GameState answers Unauthorized for a mAIner that is reserved, being sold or already sold
+function listingErrorText(action: string, err: any): string {
+  return 'Unauthorized' in err
+    ? `${action} refused: a buyer may have reserved or bought this mAIner. If the buyer does not pay, it is for sale again at the same price. Reload the page in 2 minutes and check your listings.`
+    : `${action} failed: ${JSON.stringify(err)}`;
+}
+
 export class MarketplaceService {
   /**
    * List a mAIner for sale on the marketplace
@@ -104,7 +111,13 @@ export class MarketplaceService {
         ownedMainers: $store.userMainerAgentCanistersInfo?.map(m => m.address) || []
       });
       
-      const result = await $store.gameStateCanisterActor.icrc37_approve_tokens(approveArgs);
+      let result;
+      try {
+        result = await $store.gameStateCanisterActor.icrc37_approve_tokens(approveArgs);
+      } catch (error) {
+        console.error('No answer to the listing call:', error);
+        throw new Error('No answer was received, so the mAIner may be listed. Check your listings.');
+      }
       
       console.log('List result:', result);
       
@@ -128,7 +141,7 @@ export class MarketplaceService {
           transactionId: firstResult.Ok
         };
       } else if ('Err' in firstResult) {
-        throw new Error(`Listing failed: ${JSON.stringify(firstResult.Err)}`);
+        throw new Error(listingErrorText('Listing', firstResult.Err));
       } else {
         throw new Error('Unknown response format');
       }
@@ -234,68 +247,6 @@ export class MarketplaceService {
   }
 
   /**
-   * Clear any stale reservation the user might have (call on page load)
-   */
-  static async clearStaleReservation(): Promise<{ success: boolean; hadReservation: boolean; error?: string }> {
-    try {
-      console.log('🔍 Checking for existing reservation...');
-      const reservationResult = await this.getUserReservation();
-      
-      console.log('📋 Reservation check result:', reservationResult);
-      
-      if (!reservationResult.success) {
-        console.error('❌ Failed to check reservation:', reservationResult.error);
-        return { success: false, hadReservation: false, error: reservationResult.error };
-      }
-      
-      // Check if reservation exists (handle both null and empty array from Candid optional)
-      const hasReservation = reservationResult.reservation && 
-                            !(Array.isArray(reservationResult.reservation) && reservationResult.reservation.length === 0);
-      
-      if (!hasReservation) {
-        console.log('✅ No reservation found');
-        return { success: true, hadReservation: false };
-      }
-      
-      // Extract the actual reservation object (might be wrapped in array)
-      const reservation = Array.isArray(reservationResult.reservation) && reservationResult.reservation.length > 0
-        ? reservationResult.reservation[0]
-        : reservationResult.reservation;
-      
-      console.log('🔧 Found stale reservation, clearing:', {
-        address: reservation.address,
-        priceE8S: reservation.priceE8S,
-        listedBy: reservation.listedBy?.toString?.() || reservation.listedBy
-      });
-      
-      // Cancel the stale reservation
-      const cancelResult = await this.cancelReservation(reservation.address);
-      
-      console.log('🔧 Cancel result:', cancelResult);
-      
-      if (cancelResult.success) {
-        console.log('✅ Successfully cleared stale reservation and returned mAIner to marketplace');
-        return { success: true, hadReservation: true };
-      } else {
-        console.error('❌ Failed to cancel reservation:', cancelResult.error);
-        return {
-          success: false,
-          hadReservation: true,
-          error: cancelResult.error
-        };
-      }
-      
-    } catch (error) {
-      console.error('❌ Error in clearStaleReservation:', error);
-      return {
-        success: false,
-        hadReservation: false,
-        error: error.message || 'Failed to clear stale reservation'
-      };
-    }
-  }
-
-  /**
    * Cancel a marketplace listing
    * Uses ICRC37 revoke_token_approvals with mAIner address as memo
    */
@@ -348,7 +299,7 @@ export class MarketplaceService {
           transactionId: firstResult.Ok
         };
       } else if ('Err' in firstResult) {
-        throw new Error(`Cancel failed: ${JSON.stringify(firstResult.Err)}`);
+        throw new Error(listingErrorText('Cancel', firstResult.Err));
       } else {
         throw new Error('Unknown response format');
       }
@@ -525,7 +476,16 @@ export class MarketplaceService {
         to: $store.principal.toString()
       });
       
-      const result = await $store.gameStateCanisterActor.icrc37_transfer_from(transferArgs);
+      let result;
+      try {
+        result = await $store.gameStateCanisterActor.icrc37_transfer_from(transferArgs);
+      } catch (error) {
+        console.error('No answer to the purchase call:', error);
+        return {
+          success: false,
+          error: 'No answer was received, so this purchase may have gone through. Reload the page, then check your mAIners and your ICP balance before you buy again.'
+        };
+      }
       
       console.log('Complete purchase result:', result);
       

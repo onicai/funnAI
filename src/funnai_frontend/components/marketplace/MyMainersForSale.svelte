@@ -4,6 +4,7 @@
   import { getMainerVisualIdentity } from "../../helpers/utils/mainerIdentity";
   import { Check, ShoppingCart, Sparkles, AlertTriangle } from "@lucide/svelte";
   import LoginModal from "../login/LoginModal.svelte";
+  import { formatIcp, sellerAmounts, PROTOCOL_FEE_PERCENT } from "../../helpers/config/marketplaceFees";
 
   export let onListToMarketplace: (mainerIds: string[], prices: Record<string, number>) => Promise<void>;
   export let listedMainers: string[] = []; // Array of already-listed mAIner addresses
@@ -17,6 +18,7 @@
   let price: string = "";
   let isSubmitting = false;
   let priceError: string | null = null;
+  $: amounts = price && !priceError ? sellerAmounts(parseFloat(price)) : null;
 
   // Connect wallet modal state
   let modalIsOpen = false;
@@ -345,6 +347,22 @@
                       </div>
                       {#if priceError}
                         <p class="mt-1 text-sm text-red-400">{priceError}</p>
+                      {/if}
+                      {#if amounts}
+                        <div class="mt-3 pt-3 border-t border-white/8 space-y-1 text-sm">
+                          <div class="flex items-center justify-between">
+                            <span class="text-gray-400">Protocol fee ({PROTOCOL_FEE_PERCENT}%)</span>
+                            <span class="text-gray-200">-{formatIcp(amounts.protocolFee)} ICP</span>
+                          </div>
+                          <div class="flex items-center justify-between">
+                            <span class="text-gray-400">Network fee</span>
+                            <span class="text-gray-200">-{formatIcp(amounts.networkFee)} ICP</span>
+                          </div>
+                          <div class="flex items-center justify-between pt-1 font-semibold">
+                            <span class="text-white">You receive</span>
+                            <span class="text-emerald-400">{formatIcp(amounts.received)} ICP</span>
+                          </div>
+                        </div>
                       {/if}
                     </div>
                   {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatIcp, sellerAmounts } from "../../helpers/config/marketplaceFees";
   import { store } from "../../stores/store";
   import { getMainerVisualIdentity } from "../../helpers/utils/mainerIdentity";
   import { Crown, X } from "@lucide/svelte";
@@ -22,7 +23,7 @@
   let cancelingListingId: string | null = null;
   let lastLoadKey = "";
 
-  $: loadKey = `${$store.isAuthed ? "1" : "0"}:${refreshKey}`;
+  $: loadKey = `${$store.isAuthed ? $store.principal?.toString() ?? "" : ""}:${refreshKey}`;
   $: if (loadKey !== lastLoadKey) {
     lastLoadKey = loadKey;
     if ($store.isAuthed) {
@@ -146,12 +147,15 @@
                 </div>
 
                 <div class="border-t border-white/10 pt-4">
-                  <div class="flex items-center justify-between mb-3">
+                  <div class="flex items-center justify-between">
                     <span class="text-sm text-gray-400">Price:</span>
                     <span class="text-2xl font-semibold text-amber-400">
                       {formatPrice(listing.price)} ICP
                     </span>
                   </div>
+                  <p class="mb-3 text-right text-xs text-gray-400">
+                    You receive {formatIcp(sellerAmounts(listing.price).received)} ICP
+                  </p>
 
                   <button
                     on:click={() => handleCancelListing(listing)}

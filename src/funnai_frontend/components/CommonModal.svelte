@@ -18,6 +18,7 @@
   export let minHeight: string = "auto";
   export let onClose: () => void = () => {};
   export let loading: boolean = false;
+  export let canClose: boolean = true;
   export let closeOnEscape: boolean = true;
   export let closeOnClickOutside: boolean = true;
   export let className: string = "";
@@ -240,7 +241,7 @@
     dragAxisLocked = null;
     modalElement.style.transition = "transform 0.3s ease-out";
 
-    if (Math.abs(currentX) > SLIDE_THRESHOLD) {
+    if (canClose && Math.abs(currentX) > SLIDE_THRESHOLD) {
       modalElement.style.transform = `translateX(${Math.sign(currentX) * window.innerWidth}px)`;
       setTimeout(handleClose, 300);
     } else {
@@ -252,6 +253,7 @@
     if (event) {
       event.stopPropagation();
     }
+    if (!canClose) return;
     // Do not unlock scroll here — wait for fade outro to finish (handleOutroEnd).
     // Unlocking before the transition causes a visible page jump/flicker.
     modalStack.update((stack) => {
@@ -355,7 +357,8 @@
               </div>
               <button
                 type="button"
-                class="flex! items-center! justify-center! h-8! w-8! rounded-full! border! border-white/10! bg-white/4! shadow-none! ml-2 text-gray-400 hover:text-white hover:border-white/20 transition-colors"
+                class="flex! items-center! justify-center! h-8! w-8! rounded-full! border! border-white/10! bg-white/4! shadow-none! ml-2 text-gray-400 hover:text-white hover:border-white/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                disabled={!canClose}
                 on:click={(e) => handleClose(e)}
                 aria-label="Close modal"
               >

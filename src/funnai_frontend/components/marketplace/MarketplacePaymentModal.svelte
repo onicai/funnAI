@@ -54,7 +54,7 @@
   
   // Validation
   $: hasInsufficientBalance = balance < totalWithFee;
-  $: canSubmit = !isProcessing && !hasInsufficientBalance && balance > BigInt(0) && listing !== null;
+  $: canSubmit = !isProcessing && !isLoadingBalance && !hasInsufficientBalance && balance > BigInt(0) && listing !== null;
   
   function startReservationTimer() {
     reservationStartTime = Date.now();
@@ -73,16 +73,10 @@
       
       if (timeRemaining === 0) {
         // Timer expired - the backend will auto-cancel
-        if (timerInterval) {
-          clearInterval(timerInterval);
-          timerInterval = null;
-        }
-        errorMessage = "Reservation expired. The mAIner has been returned to the marketplace.";
+        stopReservationTimer();
+        errorMessage = "Reservation expired. The mAIner has been returned to the marketplace. You have not been charged.";
         currentStep = 'error';
         isProcessing = false;
-        setTimeout(() => {
-          onClose();
-        }, 3000);
       }
     }, 1000);
   }
@@ -96,26 +90,30 @@
   }
   
   onMount(() => {
-    if (isOpen && listing) {
-      loadBalance();
-    }
-    
     return () => {
       stopReservationTimer();
     };
   });
   
+  $: principalKey = $store.principal?.toString() ?? "";
+  
   $: if (isOpen && listing) {
-    loadBalance();
+    isLoadingBalance = true;
     errorMessage = "";
     currentStep = 'confirm';
     reservationActive = false;
+    reservationStartTime = 0;
     reservedListingInfo = null;
   } else if (!isOpen) {
     // Stop timers on close, but don't reset UI step here — that flashed
     // confirm content during the fade-out after success/error.
     stopReservationTimer();
     isProcessing = false;
+  }
+  
+  // The window can open before the session is restored: the balance follows once the principal is known
+  $: if (isOpen && listing && principalKey) {
+    loadBalance();
   }
   
   function formatTime(seconds: number): string {
@@ -155,6 +153,7 @@
     isProcessing = true;
     errorMessage = "";
     const confirmedPriceE8s = priceE8s;
+    let reservedAt = 0;
     
     try {
       // STEP 1: Pre-check for existing reservations
@@ -202,6 +201,7 @@
         seller: reserveResult.listing.listedBy
       };
       startReservationTimer();
+      reservedAt = reservationStartTime;
       
       console.log("✅ mAIner reserved successfully");
       
@@ -225,7 +225,11 @@
       
       console.log("✅ ICP approval successful! Allowance:", approveResult.toString());
       
-      // STEP 4: Complete the purchase
+      // Stop when the reservation expired during the approval. The window can already show another purchase.
+      if (!reservationActive || reservationStartTime !== reservedAt) return;
+      
+      // STEP 4: Complete the purchase. The GameState holds the reservation until the purchase ends.
+      stopReservationTimer();
       console.log("Step 3/3: Completing purchase...");
       currentStep = 'completing';
       console.log("🟣 currentStep is now:", currentStep, "completingStatus should be active");
@@ -243,7 +247,6 @@
       }
       
       console.log("✅ Purchase completed successfully!");
-      stopReservationTimer();
       currentStep = 'success';
       await tick(); // Force UI update to show success state
       
@@ -255,28 +258,21 @@
       
     } catch (error) {
       console.error("Error in purchase process:", error);
+      if (reservedAt !== 0 && reservationStartTime !== reservedAt) return; // the window shows another purchase now
+      if (reservationActive) {
+        stopReservationTimer();
+        await MarketplaceService.cancelReservation(listing.mainerId);
+      }
       errorMessage = error.message || "Purchase failed. Please try again.";
       currentStep = 'error';
       isProcessing = false;
-      
-      // If we had a reservation and failed, it will auto-expire
-      // The timer will keep running to show user when it expires
     }
   }
   
-  async function handleClose() {
-    if (isProcessing && currentStep !== 'confirm') {
-      // If we're in the middle of processing after reservation, warn user
-      if (reservationActive && !confirm('Purchase in progress. Closing will cancel your reservation. Continue?')) {
-        return;
-      }
-    }
-    
-    if (!isProcessing || currentStep === 'confirm' || currentStep === 'error') {
-      stopReservationTimer();
-      errorMessage = "";
-      onClose();
-    }
+  function handleClose() {
+    stopReservationTimer();
+    errorMessage = "";
+    onClose();
   }
   
   function formatICP(e8s: bigint): string {
@@ -333,6 +329,7 @@
 <Modal
   isOpen={isOpen}
   onClose={handleClose}
+  canClose={!isProcessing}
   title="Purchase mAIner"
   className="marketplace-payment-modal"
 >

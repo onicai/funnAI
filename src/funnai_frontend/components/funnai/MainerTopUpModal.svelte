@@ -13,6 +13,7 @@
   import { createAnonymousActorHelper } from "../../helpers/utils/actorUtils";
   import { MIN_AMOUNT, MAX_AMOUNT, CELEBRATION_DURATION, CELEBRATION_ENABLED } from "../../helpers/config/topUpConfig";
   import { getIsProtocolActive } from "../../helpers/gameState";
+  import { assertStillOwnsMainer } from "../../helpers/bulkMainerTopUp";
   import { mainerHealthService } from "../../helpers/mainerHealthService";
   import ICPSwapService, { type SwapArgs, type DepositAndSwapArgs } from "../../helpers/icpswapService";
   import { WalletDataService } from "../../helpers/WalletDataService";
@@ -605,6 +606,8 @@
         throw new Error("Invalid amount");
       };
 
+      await assertStillOwnsMainer(canisterId);
+
       let result;
       if (selectedTokenSymbol !== 'FUNNAI' && selectedTokenSymbol !== 'ICP') {
         // Swap any other tokens than FUNNAI to ICP first, then proceed with ICP flow
@@ -647,6 +650,7 @@
           };
           console.log("ICP Balance: ", icpBalance);
           
+          await assertStillOwnsMainer(canisterId, "Your tokens were swapped to ICP, which is in your wallet.");
           result = await IcrcService.transfer(
             icpToken,
             protocolAddress,  // Use protocol address from token_helpers

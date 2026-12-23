@@ -10,6 +10,7 @@
   import { formatBalance } from "../../helpers/utils/numberFormatUtils";
   import { fetchTokens, protocolConfig } from "../../helpers/token_helpers";
   import { getIsProtocolActive } from "../../helpers/gameState";
+  import { assertStillOwnsMainer } from "../../helpers/bulkMainerTopUp";
 
   export let isOpen: boolean = false;
   export let onClose: () => void = () => {};
@@ -121,6 +122,8 @@
       }
 
       tokenFee = BigInt(0); // for burn transactions, set to 0
+
+      await assertStillOwnsMainer(canisterId);
 
       // Transfer FUNNAI tokens to the Protocol's account (same logic as top-up)
       // The backend will handle this as a burn for enabling Very High burn rate
