@@ -650,6 +650,11 @@
           };
           console.log("ICP Balance: ", icpBalance);
           
+          // The GameState doesn't redeem a payment below the minimum
+          if (new BigNumber(icpToTransfer.toString()).lt(new BigNumber(MIN_AMOUNT).times(10 ** icpToken.decimals))) {
+            throw new Error(`The swap gave less than ${MIN_AMOUNT} ICP, the minimum for a top-up. The ICP is in your wallet.`);
+          }
+          
           await assertStillOwnsMainer(canisterId, "Your tokens were swapped to ICP, which is in your wallet.");
           result = await IcrcService.transfer(
             icpToken,

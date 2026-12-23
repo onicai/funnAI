@@ -1,6 +1,6 @@
 // Top-up configuration
 export const TOP_UP_CONFIG = {
-  // Minimum amount for top-up in ICP
+  // Minimum amount for top-up in ICP. Not below the GameState's minimum (setMinimumMainerTopUpAdmin)
   MIN_AMOUNT: 0.1,
   
   // Maximum amount for top-up in ICP (configurable)

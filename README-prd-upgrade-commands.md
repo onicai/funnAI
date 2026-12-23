@@ -297,6 +297,10 @@ dfx canister --network $NETWORK call   $SUBNET_0_1_GAMESTATE clearMarketplaceRes
 # with the marketplace closed, as on prd and testing on 2026-12-22. See "The marketplace switch".
 dfx canister --network $NETWORK call   $SUBNET_0_1_GAMESTATE getMarketplaceOpenFlag
 
+# The minimum payment for a mAIner top-up keeps its value too. The first upgrade to release-27 or later starts
+# with 0.1 ICP. On testing, set it to 0.01 ICP: see "Minimum payment for a mAIner top-up" in README-prd-settings.md.
+dfx canister --network $NETWORK call --query $SUBNET_0_1_GAMESTATE getMinimumMainerTopUp
+
 # If needed, initialize the openSubmissionsQueue. 
 # -> Tyically not needed. Was created during introduction of new openSubmissionsQueue
 # -> Needed if getNumOpenSubmissionsAdmin > 0 , while getNumOpenSubmissionsForOpenChallengesAdmin = 0
@@ -353,6 +357,10 @@ dfx canister --network $NETWORK call $SUBNET_0_1_GAMESTATE setMarketplaceOpenAdm
 
 Open it only when the protocol is not paused, the mAInerCreator runs and no
 [mAIner upgrade](#upgrade-the-mainers) is running. Then turn on the flag of the website.
+
+A buyer needs the price plus two ledger fees (0.0002 ICP) in the account to reserve a mAIner. The GameState looks
+again every 30 seconds, and ends the reservation when the ICP is gone. An account can make three reservations per
+hour that don't end in a purchase; an upgrade of the GameState starts that count again.
 
 ### Purchases that failed
 
@@ -2761,6 +2769,9 @@ dfx canister --identity $IDENTITY --network $NETWORK call $SUBNET_0_1_GAMESTATE 
 # 3. Make the payment redeemable again
 dfx canister --identity $IDENTITY --network $NETWORK call $SUBNET_0_1_GAMESTATE removeRedeemedTransactionBlockAdmin "(record { paymentTransactionBlockId = $BLOCK : nat64 })"
 ```
+
+A payment below the minimum for a top-up was never redeemed, so step 1 finds nothing. See "Minimum
+payment for a mAIner top-up" in [README-prd-settings.md](README-prd-settings.md).
 
 4. Redeem it again:
    - A top-up that the owner paid: `completeTopUpCyclesForMainerAgentAdmin`, with the block and

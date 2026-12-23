@@ -100,6 +100,7 @@ PREFLIGHT_PROGRESS_EVERY = 25
 
 # Round payments up to this granularity, and never send more than the cap in one go.
 ICP_GRANULARITY = 0.05
+MIN_ICP_PER_TOPUP = 0.1  # GameState's default minimum for a top-up
 MAX_ICP_PER_TOPUP = 2.0
 
 LEDGER_DID = """
@@ -235,6 +236,20 @@ def get_topup_bonus_percent(network: str, gamestate: str) -> int:
     return 0
 
 
+def get_minimum_topup_e8s(network: str, gamestate: str) -> int:
+    """GameState refuses to redeem a payment below this."""
+    try:
+        r = _run(["dfx", "canister", "--network", network, "call", "--query",
+                  gamestate, "getMinimumMainerTopUp"])
+        m = re.search(r"Ok\s*=\s*([\d_]+)", r.stdout or "")
+        if m:
+            return int(m.group(1).replace("_", ""))
+    except subprocess.CalledProcessError:
+        pass
+    log_message(f"Could not read the minimum top-up; assuming {MIN_ICP_PER_TOPUP} ICP", "WARNING")
+    return int(round(MIN_ICP_PER_TOPUP * 1e8))
+
+
 def get_protocol_fees_cut(network: str, gamestate: str) -> int:
     """
     Percent of an incoming ICP payment the protocol keeps for operational expenses
@@ -272,11 +287,11 @@ def effective_cycles_per_icp(cycles_per_icp: float, bonus_percent: int,
 
 def icp_needed_for(cycles_shortfall: float, cycles_per_icp: float, bonus_percent: int,
                    fees_cut_percent: int = 10) -> float:
-    """ICP to buy `cycles_shortfall` cycles, rounded up to ICP_GRANULARITY and capped."""
+    """ICP to buy `cycles_shortfall` cycles, rounded up to ICP_GRANULARITY, within the minimum and the cap."""
     effective = effective_cycles_per_icp(cycles_per_icp, bonus_percent, fees_cut_percent)
     raw = cycles_shortfall / effective
     rounded = math.ceil(raw / ICP_GRANULARITY) * ICP_GRANULARITY
-    return min(max(rounded, ICP_GRANULARITY), MAX_ICP_PER_TOPUP)
+    return min(max(rounded, MIN_ICP_PER_TOPUP), MAX_ICP_PER_TOPUP)
 
 
 # --------------------------------------------------------------------------------
@@ -392,6 +407,12 @@ def official_topup(network: str, gamestate: str, target_mainer: str,
         f"~= {expected/1e9:,.0f} B cycles",
         "INFO",
     )
+
+    minimum_e8s = get_minimum_topup_e8s(network, gamestate)
+    if e8s < minimum_e8s:
+        log_message(f"{target_mainer}: nothing paid. GameState takes no top-up below "
+                    f"{minimum_e8s / 1e8} ICP", "ERROR")
+        return False
 
     if dry_run:
         log_message(f"DRY RUN: would transfer {e8s} e8s with a memo bound to "

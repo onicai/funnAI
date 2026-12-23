@@ -173,5 +173,31 @@ GameState refuses a new mAIner, paid or unlocked, once the number of created mAI
 the limit. A mAIner that is paid but not created yet does not count. The buffer
 (`setBufferMainerCreation`) only makes the website stop offering new mAIners that much earlier.
 
+# Minimum payment for a mAIner top-up
 
+The GameState doesn't redeem an ICP payment for a mAIner top-up below this minimum. The default is
+0.1 ICP. It holds for the owner of a mAIner and for anyone else who tops it up, not for top-ups with
+FUNNAI. The value survives an upgrade.
 
+```bash
+# From folder: funnAI
+NETWORK=prd
+
+dfx canister --network $NETWORK call --query game_state_canister getMinimumMainerTopUp
+
+# In e8s: 0.1 ICP
+dfx canister --network $NETWORK call game_state_canister setMinimumMainerTopUpAdmin '(10_000_000 : nat)'
+
+# On testing, where top-ups are 0.01 ICP
+dfx canister --network testing call game_state_canister setMinimumMainerTopUpAdmin '(1_000_000 : nat)'
+```
+
+The website has its own minimum, `MIN_AMOUNT` in `src/funnai_frontend/helpers/config/topUpConfig.ts`.
+Before you raise the minimum of the GameState above it, change both and deploy the website first.
+
+A payment below the minimum stays in the GameState and is not marked as used:
+
+- When the owner paid, an admin can still complete it with `completeTopUpCyclesForMainerAgentAdmin`,
+  which has no minimum.
+- When someone else paid, lower the minimum, call `topUpCyclesForAnyMainerAgent` with the block, and
+  set the minimum back.
