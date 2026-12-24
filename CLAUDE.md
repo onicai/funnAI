@@ -82,6 +82,13 @@ commands.
 - When a change alters how something is upgraded or configured, update the README in the
   same PR.
 
+## Security vulnerabilities
+
+This repo is public. When you find a flaw that an attacker could use, in code that is released or
+runs on prd, tell only the person. Do not write it in a commit, branch name, pull request, issue
+or CI run, and do not try it on a mainnet network. Follow "Security vulnerabilities" in
+`README-prd-upgrade-commands.md`.
+
 ## Tests
 
 - `cicd-ubuntu` runs on every push that touches the backend, the website or their build

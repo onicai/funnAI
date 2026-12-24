@@ -155,6 +155,69 @@ After a deploy to prd, update [WASM-HASHES.md](WASM-HASHES.md) through a PR: the
 commit, release, deploy date and module hash), its commit in the source table and the build steps, and the status
 text at the top.
 
+# Security vulnerabilities
+
+This covers both repos, PoAIW and funnAI.
+
+A flaw in a **released** version, or in one that runs on prd, that lets someone do what they should not gets a GitHub
+security advisory and a CVE, however it was found: by a review, a scan, a test, a player or a report through
+[SECURITY.md](SECURITY.md). A flaw that was in neither, hardening without a real attack, and what SECURITY.md leaves
+out get none.
+
+Until the advisory is published, the flaw stays private: no pull request, commit message, branch name, issue, release
+note or public comment says what it is or how to use it. Where a pull request lists what its reviews found, leave it
+out and record it in the draft advisory. If it becomes public anyway, for instance in a bot's comment, tell the
+maintainer at once: protect the players as in step 1, deploy the fix, then publish the advisory.
+
+An AI agent asks the maintainer before each CVE request, each report to another project, the first public push of a
+fix, and each publication of an advisory. Calls to the canisters need the approvals of [CLAUDE.md](CLAUDE.md) as
+always.
+
+1. **Protect the players.** When tokens may be at risk, do this first, before the flaw is confirmed: propose to the
+   maintainer what to close until the fix is deployed. Look in the code what the flaw reaches, because each switch
+   covers only a part. A [protocol pause](#which-upgrades-need-a-protocol-pause) does not stop marketplace sales,
+   which have their [own switch](#the-marketplace-switch). For a flaw in another canister, use that canister's switch,
+   or propose to stop the canister. During an attack, the maintainer can turn on the [pause flag](#pause-protocol) at
+   once, without stopping the timers first: running work is then lost. The call is a toggle, so read the flag before
+   and after it. In public, say only that it is maintenance.
+2. **Confirm it.** Reproduce it on a local network on your own machine, not in public CI and never on a mainnet
+   network. Find the first release that has it. A published CVE cannot be taken back, only marked as rejected.
+3. **Draft the advisory** in the repo that has the flaw, under Security > Advisories > New draft security advisory.
+   Fill in the affected releases, the severity (CVSS), the impact and a workaround if there is one. For a flaw in our
+   own code, click "Request CVE": the draft stays private, and GitHub usually answers within 72 hours. Do not hold the
+   fix for the answer. If GitHub gives no CVE, publish the advisory without one. For a flaw in a dependency, such as
+   llama_cpp_canister, report it to its project in private; that project requests the CVE, and our advisory gives its
+   number. Agree with it when our fix may go public; when it does not answer, or has no private channel, the
+   maintainer decides that, and who requests the CVE.
+4. **Fix it in private**, with a regression test: in local clones, or in the temporary private fork that the advisory
+   offers. CI does not run there, so the fix still needs a public pull request, in neutral words. The fix and its test
+   show how to attack, and the canisters stay open to it until the upgrade. So push nothing to a public repository, no
+   branch, CI run or pull request, until all of this is true:
+   - The reviews are clean.
+   - For a Motoko canister: the regression test and the canister's smoke tests pass on a local network, for the
+     GameState also `make test-payments`.
+   - For a Motoko canister: a local build of the fix passes [Check the compatibility](#check-the-compatibility)
+     against the deployed canister. This build is only for the check: deploy the wasm of the release.
+   - For the website, a script or an LLM canister: the fix is tested locally in the way that fits it.
+   - What step 1 closed is still closed.
+   - Everything else that the release ships is merged, so that the fix is its last change.
+   - The maintainer has switched CodeRabbit off for the repo, in the repository access of its GitHub App, so that it
+     does not describe the flaw. Do not use `@coderabbitai ignore` instead: anyone who watches the repo would see
+     which pull request fixes a flaw.
+   - The maintainer is ready to merge, release and deploy right after each other.
+5. **Release and deploy it** with the steps of [Deploy from a GitHub release](#deploy-from-a-github-release) and the
+   section of the canister. The release message does not say how the flaw works. What step 1 closed stays closed until
+   every affected canister on prd runs the fix or is protected in another way; then open again only what was open
+   before step 1. This goes before the pause steps in the section of the canister: when the pause flag is already on,
+   do not toggle it, but do stop the timers and wait for running work before the upgrade. The maintainers [do not
+   control the ShareAgents](#controllers-of-the-shareagents), so a flaw in them may have no upgrade path: before
+   anything goes public, the maintainer decides whether another canister, such as the GameState, can block the attack.
+6. **Publish the advisory** once every affected canister on prd runs the fix or is protected in another way. When one
+   can be neither upgraded nor protected, the maintainer decides when to publish. For a dependency's flaw, wait also
+   until its project has published it or agrees, or, when it does not answer, until the maintainer decides. Set the
+   fixed release first. Tell anyone who runs their own copy to upgrade. Then add the advisory's link and its CVE to
+   the description of the GitHub release, and switch CodeRabbit on again.
+
 # stop timers of protocol canisters
 
 In this order:
