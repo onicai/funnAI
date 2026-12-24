@@ -160,9 +160,9 @@ text at the top.
 This covers both repos, PoAIW and funnAI.
 
 A flaw in a **released** version, or in one that runs on prd, that lets someone do what they should not gets a GitHub
-security advisory and a CVE, however it was found: by a review, a scan, a test, a player or a report through
-[SECURITY.md](SECURITY.md). A flaw that was in neither, hardening without a real attack, and what SECURITY.md leaves
-out get none.
+security advisory, for which we request a CVE, however it was found: by a review, a scan, a test, a player or a report
+through [SECURITY.md](SECURITY.md). A flaw that was in neither, hardening without a real attack, and what SECURITY.md
+leaves out get none.
 
 Until the advisory is published, the flaw stays private: no pull request, commit message, branch name, issue, release
 note or public comment says what it is or how to use it. Where a pull request lists what its reviews found, leave it
@@ -177,9 +177,10 @@ always.
    maintainer what to close until the fix is deployed. Look in the code what the flaw reaches, because each switch
    covers only a part. A [protocol pause](#which-upgrades-need-a-protocol-pause) does not stop marketplace sales,
    which have their [own switch](#the-marketplace-switch). For a flaw in another canister, use that canister's switch,
-   or propose to stop the canister. During an attack, the maintainer can turn on the [pause flag](#pause-protocol) at
-   once, without stopping the timers first: running work is then lost. The call is a toggle, so read the flag before
-   and after it. In public, say only that it is maintenance.
+   or propose to stop the canister. Stop the GameState only when its pause flag and marketplace switch do not block
+   the attack, and set both first, so that it comes back closed. During an attack, the maintainer can turn on the
+   [pause flag](#pause-protocol) at once, without stopping the timers first: running work is then lost. The call is a
+   toggle, so read the flag before and after it. In public, say only that it is maintenance.
 2. **Confirm it.** Reproduce it on a local network on your own machine, not in public CI and never on a mainnet
    network. Find the first release that has it. A published CVE cannot be taken back, only marked as rejected.
 3. **Draft the advisory** in the repo that has the flaw, under Security > Advisories > New draft security advisory.
@@ -209,9 +210,11 @@ always.
    section of the canister. The release message does not say how the flaw works. What step 1 closed stays closed until
    every affected canister on prd runs the fix or is protected in another way; then open again only what was open
    before step 1. This goes before the pause steps in the section of the canister: when the pause flag is already on,
-   do not toggle it, but do stop the timers and wait for running work before the upgrade. The maintainers [do not
-   control the ShareAgents](#controllers-of-the-shareagents), so a flaw in them may have no upgrade path: before
-   anything goes public, the maintainer decides whether another canister, such as the GameState, can block the attack.
+   do not toggle it, but do stop the timers and wait for running work before the upgrade. A canister that step 1
+   stopped answers no calls and has no running work: leave out the steps before its upgrade that call it. For the
+   GameState and the Treasury, that includes the comparison of the state. The maintainers [do not control the
+   ShareAgents](#controllers-of-the-shareagents), so a flaw in them may have no upgrade path: before anything goes
+   public, the maintainer decides whether another canister, such as the GameState, can block the attack.
 6. **Publish the advisory** once every affected canister on prd runs the fix or is protected in another way. When one
    can be neither upgraded nor protected, the maintainer decides when to publish. For a dependency's flaw, wait also
    until its project has published it or agrees, or, when it does not answer, until the maintainer decides. Set the
