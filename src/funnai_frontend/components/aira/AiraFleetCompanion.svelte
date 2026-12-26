@@ -10,6 +10,10 @@
     MessageCircle,
     ArrowUpRight,
     ShieldAlert,
+    Mic,
+    MicOff,
+    Volume2,
+    VolumeX,
   } from "@lucide/svelte";
   import Aira3DCanvas from "./Aira3DCanvas.svelte";
   import AiraActionCardView from "./AiraActionCardView.svelte";
@@ -29,6 +33,13 @@
     planAiraTurn,
     type AiraActionCard,
   } from "../../helpers/airaCommandEngine";
+  import {
+    isSpeechInputSupported,
+    playParrotChirp,
+    speakWithAira,
+    startVoiceListening,
+    stopVoiceSpeech,
+  } from "../../helpers/airaVoice";
   import { TokenRewardsService } from "../../helpers/TokenRewardsService";
   import {
     formatRewardDecreaseWhen,
@@ -52,6 +63,10 @@
   let rewardPerChallenge: number | null = null;
   let nextDecreaseLabel = "";
   let checkInAwarded = false;
+  let voiceEnabled = false;
+  let isListening = false;
+  let voiceController: { stop: () => void } | null = null;
+  const speechInputSupported = isSpeechInputSupported();
 
   $: fleetMood = deriveFleetMood($fleetSnapshot);
   $: activeMood = overrideMood ?? fleetMood;
@@ -78,7 +93,8 @@
     tempMood: AiraMood,
     action: AiraAction,
     durationMs = 4500,
-    actionCard: AiraActionCard | null = null
+    actionCard: AiraActionCard | null = null,
+    forceVoice = false
   ) {
     speechText = text;
     activeActionCard = actionCard;
@@ -87,9 +103,21 @@
     airaCanvas?.triggerEmote(action);
 
     if (speakTimer) clearTimeout(speakTimer);
-    speakTimer = setTimeout(() => {
-      speaking = false;
-    }, 1400);
+    if (voiceEnabled || forceVoice) {
+      speakWithAira(text, {
+        chirp: tempMood === "hungry" ? "squawk" : "chirp",
+        onStart: () => {
+          speaking = true;
+        },
+        onEnd: () => {
+          speaking = false;
+        },
+      });
+    } else {
+      speakTimer = setTimeout(() => {
+        speaking = false;
+      }, 1400);
+    }
 
     if (moodResetTimer) clearTimeout(moodResetTimer);
     if (!actionCard) {
@@ -97,6 +125,44 @@
         overrideMood = null;
       }, durationMs);
     }
+  }
+
+  function toggleCompanionVoice() {
+    voiceEnabled = !voiceEnabled;
+    if (!voiceEnabled) {
+      stopVoiceSpeech();
+      speaking = false;
+    } else {
+      playParrotChirp("cheer");
+    }
+  }
+
+  function toggleCompanionMic() {
+    if (!speechInputSupported) return;
+    if (isListening && voiceController) {
+      voiceController.stop();
+      isListening = false;
+      return;
+    }
+    voiceController = startVoiceListening({
+      onInterim: (t) => {
+        quickPrompt = t;
+      },
+      onFinal: (spoken) => {
+        isListening = false;
+        quickPrompt = spoken;
+        if (!voiceEnabled) voiceEnabled = true;
+        submitQuickPrompt(spoken, true);
+      },
+      onError: () => {
+        isListening = false;
+      },
+      onEnd: () => {
+        isListening = false;
+        voiceController = null;
+      },
+    });
+    if (voiceController) isListening = true;
   }
 
   function handleCanvasInteract(e: CustomEvent<{ action: AiraAction }>) {
@@ -116,7 +182,7 @@
     flashSpeech(line, tempMood, action, 4200);
   }
 
-  async function submitQuickPrompt(preset?: string) {
+  async function submitQuickPrompt(preset?: string, fromVoice = false) {
     const text = (preset ?? quickPrompt).trim();
     if (!text || isAsking) return;
     airaProgress.recordAsk();
@@ -130,7 +196,7 @@
         nextDecreaseLabel,
         activeMainersNetwork: null,
       });
-      flashSpeech(reply.answer, reply.mood, reply.action, 7500, reply.actionCard ?? null);
+      flashSpeech(reply.answer, reply.mood, reply.action, 7500, reply.actionCard ?? null, fromVoice);
     } finally {
       isAsking = false;
     }
@@ -325,9 +391,39 @@
         <input
           type="text"
           bind:value={quickPrompt}
-          placeholder="Ask Aira about your fleet, PoAIW, or tell her to dance…"
+          placeholder={isListening ? "Listening… speak to Aira" : "Ask Aira about your fleet, PoAIW, or tell her to dance…"}
           class="flex-1 min-w-0 rounded-xl border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-white placeholder-gray-500 focus:border-[#29CCFD]/50 focus:outline-none"
         />
+        {#if speechInputSupported}
+          <button
+            type="button"
+            on:click={toggleCompanionMic}
+            title={isListening ? "Stop mic" : "Talk to Aira by voice"}
+            class="shrink-0 rounded-xl border p-1.5 transition-colors {isListening
+              ? 'border-[#FF223E]/60 bg-[#FF223E]/20 text-[#FF223E] animate-pulse'
+              : 'border-white/10 bg-white/5 text-gray-300 hover:border-[#29CCFD]/40 hover:text-white'}"
+          >
+            {#if isListening}
+              <MicOff class="w-3.5 h-3.5" />
+            {:else}
+              <Mic class="w-3.5 h-3.5" />
+            {/if}
+          </button>
+        {/if}
+        <button
+          type="button"
+          on:click={toggleCompanionVoice}
+          title={voiceEnabled ? "Mute spoken Aira replies" : "Speak Aira replies aloud"}
+          class="shrink-0 rounded-xl border p-1.5 transition-colors {voiceEnabled
+            ? 'border-[#29CCFD]/45 bg-[#29CCFD]/15 text-[#29CCFD]'
+            : 'border-white/10 bg-white/5 text-gray-400 hover:text-white'}"
+        >
+          {#if voiceEnabled}
+            <Volume2 class="w-3.5 h-3.5" />
+          {:else}
+            <VolumeX class="w-3.5 h-3.5" />
+          {/if}
+        </button>
         <button
           type="submit"
           class="shrink-0 rounded-xl border border-[#29CCFD]/35 bg-[#29CCFD]/15 hover:bg-[#29CCFD]/25 px-3 py-1.5 text-xs font-semibold text-[#29CCFD] transition-colors"

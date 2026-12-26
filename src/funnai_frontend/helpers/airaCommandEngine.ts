@@ -17,6 +17,7 @@ import {
 import { generateAiraReply } from "./airaPersonality";
 import {
   classifyAiraPrompt,
+  getIntentPrototypes,
   type AiraClassificationResult,
   type AiraExtractedSlots,
   type AiraIntent,
@@ -37,7 +38,8 @@ import { fetchTokens } from "./token_helpers";
 import { MarketplaceService } from "./marketplaceService";
 import { createAnonymousActorHelper } from "./utils/actorUtils";
 
-export type AiraBrainMode = "classifier" | "webllm" | "canister_llm";
+export type AiraBrainMode = "classifier" | "wasm_gguf" | "webllm" | "canister_llm";
+export type AiraGgufTask = "encoder" | "rerank" | "decoder";
 
 export interface ResolvedMainerTarget {
   index: number; // 1-based UI order
@@ -306,7 +308,7 @@ function formatMainerLine(m: ResolvedMainerTarget): string {
 function parseStructuredLlmJson(
   rawText: string,
   heuristic: AiraClassificationResult,
-  engine: "webllm" | "canister_llm"
+  engine: "wasm_gguf" | "webllm" | "canister_llm"
 ): { classification: AiraClassificationResult; customReply?: string } | null {
   const jsonMatch = rawText.match(/\{[\s\S]*\}/);
   if (!jsonMatch) return null;
@@ -494,10 +496,276 @@ async function prepareTopUpCard(
   };
 }
 
+let wasmWllama: any = null;
+let wasmModelName = "";
+let wasmLoadedTask: AiraGgufTask = "encoder";
+let wasmProtoEmbeddings: { intent: Exclude<AiraIntent, "unknown">; vec: number[] }[] | null = null;
+const FUNNAI_QLOG_KEY = "funnai.aira.qlog.v1";
+
+export interface AiraTrainingEntry {
+  ts: string;
+  q: string;
+  intent: AiraIntent;
+  confidence: number;
+  engine: string;
+  answer: string;
+}
+
+export function readAiraQLog(): AiraTrainingEntry[] {
+  try {
+    return JSON.parse(localStorage.getItem(FUNNAI_QLOG_KEY) || "[]");
+  } catch {
+    return [];
+  }
+}
+
+export function clearAiraQLog(): void {
+  try {
+    localStorage.removeItem(FUNNAI_QLOG_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function exportAiraQLogJsonl(): string {
+  const rows = readAiraQLog().map((r) => JSON.stringify(r)).join("\n");
+  return rows ? `${rows}\n` : "";
+}
+
+function appendAiraQLog(entry: AiraTrainingEntry): void {
+  try {
+    const cur = readAiraQLog();
+    cur.push(entry);
+    localStorage.setItem(FUNNAI_QLOG_KEY, JSON.stringify(cur.slice(-150)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function getAiraWasmState(): { ready: boolean; modelName: string; task: AiraGgufTask } {
+  return {
+    ready: !!(wasmWllama && wasmWllama.isModelLoaded?.()),
+    modelName: wasmModelName,
+    task: wasmLoadedTask,
+  };
+}
+
+function cosineSim(a: number[], b: number[]): number {
+  if (!a || !b || a.length !== b.length) return 0;
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  return dot / (Math.sqrt(na) * Math.sqrt(nb) || 1);
+}
+
+/**
+ * Load a custom .gguf model locally inside browser WebAssembly via self-hosted @wllama/wllama.
+ */
+export async function loadAiraGgufModel(options: {
+  file?: File;
+  url?: string;
+  task: AiraGgufTask;
+  onStatus?: (status: string) => void;
+  onProgress?: (pct: number) => void;
+}): Promise<{ modelName: string; arch: string; nCtx?: number }> {
+  const runtimePath = "/vendor/wllama-4.1.0/index.min.js";
+  const mod = await import(/* @vite-ignore */ runtimePath);
+  const WllamaCtor = mod.Wllama;
+  if (!WllamaCtor) throw new Error("Wllama constructor not found in /vendor/wllama-4.1.0/index.min.js");
+
+  if (wasmWllama) {
+    try {
+      await wasmWllama.exit();
+    } catch {
+      // ignore cleanup error
+    }
+    wasmWllama = null;
+  }
+  wasmProtoEmbeddings = null;
+
+  const wllama = new WllamaCtor(
+    {
+      default: "/vendor/wllama-4.1.0/wllama.wasm",
+      "single-thread/wllama.wasm": "/vendor/wllama-4.1.0/wllama.wasm",
+    },
+    { suppressNativeLog: true, allowOffline: true }
+  );
+  wllama.setCompat(null);
+  wasmWllama = wllama;
+  wasmLoadedTask = options.task;
+
+  const loadParams = {
+    n_ctx: options.task === "decoder" ? 1536 : 512,
+    embeddings: options.task === "encoder",
+    pooling_type: options.task === "encoder" ? "mean" : undefined,
+    progressCallback: ({ loaded, total }: { loaded: number; total: number }) => {
+      if (options.onProgress && total > 0) {
+        options.onProgress(Math.round((loaded / total) * 100));
+      }
+    },
+  };
+
+  if (options.file) {
+    wasmModelName = options.file.name;
+    options.onStatus?.(`Loading ${wasmModelName} into llama.cpp Wasm…`);
+    await wllama.loadModel([options.file], loadParams);
+  } else if (options.url) {
+    wasmModelName = options.url.split("/").pop() || options.url;
+    options.onStatus?.(`Downloading ${wasmModelName} into Wasm…`);
+    await wllama.loadModelFromUrl(options.url, { ...loadParams, useCache: true });
+  } else {
+    throw new Error("Provide a local .gguf file or model URL.");
+  }
+
+  const info = wllama.getLoadedContextInfo();
+  const arch = info?.metadata?.["general.architecture"] || "llama.cpp";
+
+  if (options.task === "encoder") {
+    options.onStatus?.(`Indexing Aira intents with ${wasmModelName}…`);
+    const protos = getIntentPrototypes();
+    const res = await wllama.createEmbedding({
+      input: protos.map((p) => p.text),
+      encoding_format: "float",
+      embd_normalize: 2,
+    });
+    wasmProtoEmbeddings = protos.map((p, idx) => ({
+      intent: p.intent,
+      vec: res.data[idx].embedding,
+    }));
+  }
+
+  options.onStatus?.(`Ready · ${wasmModelName} (${arch})`);
+  return { modelName: wasmModelName, arch, nCtx: info?.n_ctx };
+}
+
+async function classifyWithWasmGguf(
+  prompt: string,
+  snapshot: FleetSnapshot,
+  targets: ResolvedMainerTarget[],
+  task: AiraGgufTask
+): Promise<{ classification: AiraClassificationResult; customReply?: string; warning?: string } | null> {
+  const heuristic = classifyAiraPrompt(prompt);
+  if (!wasmWllama || !wasmWllama.isModelLoaded?.()) {
+    return {
+      classification: heuristic,
+      warning: "No .gguf loaded yet — answered via fast Classifier fallback.",
+    };
+  }
+
+  try {
+    const activeTask = task || wasmLoadedTask;
+    if (activeTask === "encoder") {
+      if (!wasmProtoEmbeddings) {
+        const protos = getIntentPrototypes();
+        const res = await wasmWllama.createEmbedding({
+          input: protos.map((p) => p.text),
+          encoding_format: "float",
+          embd_normalize: 2,
+        });
+        wasmProtoEmbeddings = protos.map((p, idx) => ({
+          intent: p.intent,
+          vec: res.data[idx].embedding,
+        }));
+      }
+      const qRes = await wasmWllama.createEmbedding({
+        input: prompt,
+        encoding_format: "float",
+        embd_normalize: 2,
+      });
+      const qVec = qRes.data[0].embedding;
+      let best = wasmProtoEmbeddings[0];
+      let bestScore = -1;
+      for (const p of wasmProtoEmbeddings) {
+        const s = cosineSim(qVec, p.vec);
+        if (s > bestScore) {
+          bestScore = s;
+          best = p;
+        }
+      }
+      return {
+        classification: {
+          intent: best.intent,
+          confidence: Math.max(0.25, Math.min(0.99, bestScore)),
+          engine: "wasm_gguf",
+          slots: heuristic.slots,
+        },
+      };
+    }
+
+    if (activeTask === "rerank") {
+      const protos = getIntentPrototypes();
+      try {
+        const rr = await wasmWllama.createRerank({
+          query: prompt,
+          documents: protos.map((p) => p.text),
+          top_n: 1,
+        });
+        const top = rr.results[0];
+        return {
+          classification: {
+            intent: protos[top.index].intent,
+            confidence: Math.max(0.25, Math.min(0.99, top.relevance_score)),
+            engine: "wasm_gguf",
+            slots: heuristic.slots,
+          },
+        };
+      } catch {
+        // Fallback to decoder path if GGUF model doesn't expose a rerank head
+      }
+    }
+
+    const fleetDesc = `total=${snapshot.total}, active=${snapshot.active}, idle=${snapshot.inactive}, lowest=${targets[0]?.id?.slice(0, 5) ?? "none"}`;
+    const systemPrompt =
+      `You are Aira, the funnAI parrot mascot. Output ONLY JSON: ` +
+      `{"intent":"check_fleet|inspect_mainer|set_burn_rate|top_up|diagnose_health|recent_activity|daily_briefing|performance_coach|onboarding_concierge|set_guardrail|roast|reward_schedule|poaiw_explain|marketplace|emote_roll|emote_dance|help","reply":"short friendly sentence (<160 chars)"}. Fleet: ${fleetDesc}`;
+    const info = wasmWllama.getLoadedContextInfo?.();
+    let rawText = "";
+    if (info?.has_chat) {
+      const res = await wasmWllama.createChatCompletion({
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: prompt },
+        ],
+        max_tokens: 140,
+        temperature: 0.2,
+        stream: false,
+      });
+      rawText = String(res.choices?.[0]?.message?.content || "").trim();
+    } else {
+      const res = await wasmWllama.createCompletion({
+        prompt: `${systemPrompt}\n\nUser: ${prompt}\nAira:`,
+        max_tokens: 140,
+        temperature: 0.2,
+        stop: ["User:", "\n\n"],
+        stream: false,
+      });
+      rawText = String(res.choices?.[0]?.text || "").trim();
+    }
+
+    const parsed = parseStructuredLlmJson(rawText, heuristic, "wasm_gguf");
+    if (parsed) return parsed;
+    return {
+      classification: { ...heuristic, engine: "wasm_gguf" },
+      customReply: rawText ? rawText.slice(0, 220) : undefined,
+    };
+  } catch (err) {
+    return {
+      classification: heuristic,
+      warning: `GGUF Wasm fallback (${err instanceof Error ? err.message : String(err)})`,
+    };
+  }
+}
+
 export async function planAiraTurn(
   rawPrompt: string,
   context: {
     brainMode: AiraBrainMode;
+    ggufTask?: AiraGgufTask;
     llmCanisterId?: string;
     isAuthed: boolean;
     rewardPerChallenge: number | null;
@@ -512,7 +780,19 @@ export async function planAiraTurn(
   let llmCustomReply: string | undefined;
   let llmWarning: string | undefined;
 
-  if (context.brainMode === "webllm") {
+  if (context.brainMode === "wasm_gguf") {
+    const wasmOut = await classifyWithWasmGguf(
+      rawPrompt,
+      snapshot,
+      allTargets,
+      context.ggufTask || "encoder"
+    );
+    if (wasmOut) {
+      classification = wasmOut.classification;
+      llmCustomReply = wasmOut.customReply;
+      llmWarning = wasmOut.warning;
+    }
+  } else if (context.brainMode === "webllm") {
     const llmOut = await classifyWithWebLlm(rawPrompt, snapshot, allTargets);
     if (llmOut) {
       classification = llmOut.classification;
@@ -536,7 +816,16 @@ export async function planAiraTurn(
     allTargets,
     context
   );
-  return llmWarning ? { ...resp, answer: `${resp.answer}\n(${llmWarning})` } : resp;
+  const finalResp = llmWarning ? { ...resp, answer: `${resp.answer}\n(${llmWarning})` } : resp;
+  appendAiraQLog({
+    ts: new Date().toISOString(),
+    q: rawPrompt.trim(),
+    intent: finalResp.classification.intent,
+    confidence: Number((finalResp.classification.confidence || 0).toFixed(4)),
+    engine: finalResp.classification.engine,
+    answer: finalResp.answer,
+  });
+  return finalResp;
 }
 
 async function planAiraTurnCore(

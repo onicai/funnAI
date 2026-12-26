@@ -1,12 +1,30 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import { link } from "svelte-spa-router";
-  import { Music, RotateCw, Sparkles, ArrowUpRight } from "@lucide/svelte";
+  import {
+    Music,
+    RotateCw,
+    Sparkles,
+    ArrowUpRight,
+    Mic,
+    MicOff,
+    Volume2,
+    VolumeX,
+    MessageCircle,
+  } from "@lucide/svelte";
   import InternetIdentityButton from "../login/InternetIdentityButton.svelte";
   import NfidButton from "../login/NfidButton.svelte";
   import Aira3DCanvas from "../aira/Aira3DCanvas.svelte";
   import { DailyMetricsService } from "../../helpers/DailyMetricsService";
   import { pickRandomLandingQuip, getPokeLine } from "../../helpers/airaPersonality";
+  import { planAiraTurn } from "../../helpers/airaCommandEngine";
+  import {
+    isSpeechInputSupported,
+    playParrotChirp,
+    speakWithAira,
+    startVoiceListening,
+    stopVoiceSpeech,
+  } from "../../helpers/airaVoice";
   import { airaProgress, type AiraAction, type AiraMood } from "../../stores/airaStore";
 
   let loading = "";
@@ -23,6 +41,18 @@
   let quipIndex = 0;
   let speakTimer: ReturnType<typeof setTimeout> | null = null;
   let quipInterval: ReturnType<typeof setInterval> | null = null;
+
+  let landingPrompt = "";
+  let landingAsking = false;
+  let landingVoiceEnabled = false;
+  let landingListening = false;
+  let landingVoiceController: { stop: () => void } | null = null;
+  const speechInputSupported = isSpeechInputSupported();
+  const LANDING_PROMPTS = [
+    "How does PoAIW work?",
+    "I have 15 ICP, best move?",
+    "Do a barrel roll!",
+  ];
 
   const toggleModal = () => {};
 
@@ -42,15 +72,88 @@
     revealAura(event.currentTarget as HTMLImageElement);
   }
 
-  function speakLine(text: string, mood: AiraMood, action?: AiraAction) {
+  function speakLine(text: string, mood: AiraMood, action?: AiraAction, forceVoice = false) {
     airaSpeech = text;
     airaMood = mood;
     airaSpeaking = true;
     if (action) airaCanvas?.triggerEmote(action);
     if (speakTimer) clearTimeout(speakTimer);
-    speakTimer = setTimeout(() => {
+    if (landingVoiceEnabled || forceVoice) {
+      speakWithAira(text, {
+        chirp: action === "roll" ? "cheer" : "chirp",
+        onStart: () => {
+          airaSpeaking = true;
+        },
+        onEnd: () => {
+          airaSpeaking = false;
+        },
+      });
+    } else {
+      speakTimer = setTimeout(() => {
+        airaSpeaking = false;
+      }, 1500);
+    }
+  }
+
+  function toggleLandingVoice() {
+    landingVoiceEnabled = !landingVoiceEnabled;
+    if (!landingVoiceEnabled) {
+      stopVoiceSpeech();
       airaSpeaking = false;
-    }, 1500);
+    } else {
+      playParrotChirp("cheer");
+    }
+  }
+
+  async function askLandingAira(preset?: string, fromVoice = false) {
+    const q = (preset ?? landingPrompt).trim();
+    if (!q || landingAsking) return;
+    if (!preset) landingPrompt = "";
+    landingAsking = true;
+    if (quipInterval) {
+      clearInterval(quipInterval);
+      quipInterval = null;
+    }
+    try {
+      const reply = await planAiraTurn(q, {
+        brainMode: "classifier",
+        isAuthed: false,
+        rewardPerChallenge: null,
+        nextDecreaseLabel: "",
+        activeMainersNetwork: activeMainers,
+      });
+      speakLine(reply.answer, reply.mood, reply.action, fromVoice);
+    } finally {
+      landingAsking = false;
+    }
+  }
+
+  function toggleLandingMic() {
+    if (!speechInputSupported) return;
+    if (landingListening && landingVoiceController) {
+      landingVoiceController.stop();
+      landingListening = false;
+      return;
+    }
+    landingVoiceController = startVoiceListening({
+      onInterim: (t) => {
+        landingPrompt = t;
+      },
+      onFinal: (spoken) => {
+        landingListening = false;
+        landingPrompt = spoken;
+        if (!landingVoiceEnabled) landingVoiceEnabled = true;
+        askLandingAira(spoken, true);
+      },
+      onError: () => {
+        landingListening = false;
+      },
+      onEnd: () => {
+        landingListening = false;
+        landingVoiceController = null;
+      },
+    });
+    if (landingVoiceController) landingListening = true;
   }
 
   function handleAiraInteract(event: CustomEvent<{ action: AiraAction }>) {
@@ -152,12 +255,31 @@
         Deploy mAIners, compete in on-chain AI challenges, and earn $FUNNAI — with Internet Identity or NFID and no custodial keys.
       </p>
 
-      <!-- Aira Live Speech Bubble -->
-      <div class="mt-5 rounded-2xl border border-[#29CCFD]/20 bg-agent-surface/85 backdrop-blur-xl px-4 py-3 text-left shadow-[0_18px_40px_-24px_rgba(41,204,253,0.35)]">
-        <div class="flex items-center justify-between gap-2 mb-1">
-          <span class="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#29CCFD]">
-            Aira says
-          </span>
+      <!-- Aira Live Speech Bubble + Brain & Voice Chat -->
+      <div class="mt-5 rounded-2xl border border-[#29CCFD]/20 bg-agent-surface/85 backdrop-blur-xl px-4 py-3 text-left shadow-[0_18px_40px_-24px_rgba(41,204,253,0.35)] space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#29CCFD]">
+              <MessageCircle class="w-3 h-3" />
+              <span>Aira says</span>
+            </span>
+            <button
+              type="button"
+              on:click={toggleLandingVoice}
+              title={landingVoiceEnabled ? "Mute Aira voice replies" : "Let Aira speak replies aloud"}
+              class="inline-flex items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[10px] font-medium transition-colors {landingVoiceEnabled
+                ? 'border-[#29CCFD]/45 bg-[#29CCFD]/15 text-[#29CCFD]'
+                : 'border-white/10 bg-white/4 text-gray-400 hover:text-white'}"
+            >
+              {#if landingVoiceEnabled}
+                <Volume2 class="w-2.5 h-2.5" />
+                <span>Voice On</span>
+              {:else}
+                <VolumeX class="w-2.5 h-2.5" />
+                <span>Voice</span>
+              {/if}
+            </button>
+          </div>
           <a
             use:link
             href="/aira"
@@ -167,9 +289,58 @@
             <ArrowUpRight class="w-3 h-3" />
           </a>
         </div>
-        <p class="text-sm text-gray-100 leading-snug">
+
+        <p class="text-sm text-gray-100 leading-snug whitespace-pre-line">
           “{airaSpeech}”
         </p>
+
+        <div class="flex flex-wrap gap-1.5">
+          {#each LANDING_PROMPTS as qp}
+            <button
+              type="button"
+              disabled={landingAsking}
+              on:click={() => askLandingAira(qp)}
+              class="rounded-lg border border-white/10 bg-white/4 hover:border-[#29CCFD]/40 hover:bg-[#29CCFD]/10 px-2 py-0.5 text-[10px] text-gray-300 hover:text-white transition-colors"
+            >
+              {qp}
+            </button>
+          {/each}
+        </div>
+
+        <form
+          class="flex items-center gap-1.5"
+          on:submit|preventDefault={() => askLandingAira()}
+        >
+          <input
+            type="text"
+            bind:value={landingPrompt}
+            placeholder={landingListening ? "Listening… ask Aira anything" : "Ask Aira about PoAIW, mAIners, or ICP…"}
+            class="flex-1 min-w-0 rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-xs text-white placeholder-gray-500 focus:border-[#29CCFD]/50 focus:outline-none"
+          />
+          {#if speechInputSupported}
+            <button
+              type="button"
+              on:click={toggleLandingMic}
+              title={landingListening ? "Stop mic" : "Talk to Aira by voice"}
+              class="shrink-0 rounded-xl border p-1.5 transition-colors {landingListening
+                ? 'border-[#FF223E]/60 bg-[#FF223E]/20 text-[#FF223E] animate-pulse'
+                : 'border-white/10 bg-white/5 text-gray-300 hover:border-[#29CCFD]/40 hover:text-white'}"
+            >
+              {#if landingListening}
+                <MicOff class="w-3.5 h-3.5" />
+              {:else}
+                <Mic class="w-3.5 h-3.5" />
+              {/if}
+            </button>
+          {/if}
+          <button
+            type="submit"
+            disabled={landingAsking}
+            class="shrink-0 rounded-xl border border-[#29CCFD]/35 bg-[#29CCFD]/15 hover:bg-[#29CCFD]/25 px-3 py-1.5 text-xs font-semibold text-[#29CCFD] transition-colors disabled:opacity-50"
+          >
+            {landingAsking ? "…" : "Ask"}
+          </button>
+        </form>
       </div>
     </div>
 

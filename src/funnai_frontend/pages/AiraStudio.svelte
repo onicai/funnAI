@@ -6,6 +6,7 @@
     CheckCircle2,
     Circle,
     Cpu,
+    Download,
     Flame,
     Loader2,
     MessageCircle,
@@ -17,6 +18,7 @@
     Share2,
     ShieldAlert,
     Sparkles,
+    Upload,
     Volume2,
     VolumeX,
     Zap,
@@ -35,12 +37,24 @@
   import { getPokeLine, buildIgniteShareText } from "../helpers/airaPersonality";
   import {
     ensureAiraWebLlmEngine,
+    exportAiraQLogJsonl,
+    getAiraWasmState,
     getAvailableLlmCanisterIds,
     isWebGpuAvailable,
+    loadAiraGgufModel,
     planAiraTurn,
+    readAiraQLog,
     type AiraActionCard,
     type AiraBrainMode,
+    type AiraGgufTask,
   } from "../helpers/airaCommandEngine";
+  import {
+    isSpeechInputSupported,
+    playParrotChirp,
+    speakWithAira,
+    startVoiceListening,
+    stopVoiceSpeech,
+  } from "../helpers/airaVoice";
   import { DailyMetricsService } from "../helpers/DailyMetricsService";
   import { TokenRewardsService } from "../helpers/TokenRewardsService";
   import {
@@ -64,6 +78,15 @@
   let cameraPreset: CameraPreset = "hero";
 
   let brainMode: AiraBrainMode = "classifier";
+  let ggufTask: AiraGgufTask = "encoder";
+  let ggufUrlInput = "";
+  let ggufLoading = false;
+  let ggufReady = getAiraWasmState().ready;
+  let ggufStatus = getAiraWasmState().ready
+    ? `Ready · ${getAiraWasmState().modelName}`
+    : "Load a local .gguf or URL (zero third-party CDNs)";
+  let qLogCount = typeof localStorage !== "undefined" ? readAiraQLog().length : 0;
+
   let webgpuSupported = isWebGpuAvailable();
   let webLlmLoading = false;
   let webLlmReady = false;
@@ -73,10 +96,8 @@
 
   let voiceReplyEnabled = false;
   let isListening = false;
-  let speechRecognition: any = null;
-  let speechInputSupported =
-    typeof window !== "undefined" &&
-    ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
+  let voiceController: { stop: () => void } | null = null;
+  let speechInputSupported = isSpeechInputSupported();
 
   $: detectedLlmCanisters = (() => {
     $store.userMainerAgentCanistersInfo;
@@ -230,63 +251,106 @@
     );
   }
 
-  function speakOutLoud(text: string) {
-    if (!voiceReplyEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const cleaned = text.replace(/\n+/g, ". ").slice(0, 280);
-      const utter = new SpeechSynthesisUtterance(cleaned);
-      utter.rate = 1.06;
-      utter.pitch = 1.15;
-      window.speechSynthesis.speak(utter);
-    } catch {
-      // ignore unsupported TTS
-    }
+  function speakOutLoud(text: string, force = false) {
+    if (!voiceReplyEnabled && !force) return;
+    if (speakTimer) clearTimeout(speakTimer);
+    speakWithAira(text, {
+      chirp: mood === "hungry" ? "squawk" : "chirp",
+      onStart: () => {
+        speaking = true;
+      },
+      onEnd: () => {
+        speaking = false;
+      },
+    });
   }
 
   function toggleVoiceReply() {
     voiceReplyEnabled = !voiceReplyEnabled;
-    if (!voiceReplyEnabled && typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
+    if (!voiceReplyEnabled) {
+      stopVoiceSpeech();
+      speaking = false;
+    } else {
+      playParrotChirp("cheer");
     }
   }
 
   function toggleVoiceInput() {
-    if (!speechInputSupported || typeof window === "undefined") return;
-    if (isListening && speechRecognition) {
-      speechRecognition.stop();
+    if (!speechInputSupported) return;
+    if (isListening && voiceController) {
+      voiceController.stop();
       isListening = false;
       return;
     }
-    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRec) return;
-    const rec = new SpeechRec();
-    rec.lang = "en-US";
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
-    rec.onresult = (event: any) => {
-      const transcript = event?.results?.[0]?.[0]?.transcript?.trim();
-      isListening = false;
-      if (transcript) {
+    voiceController = startVoiceListening({
+      onInterim: (t) => {
+        promptInput = t;
+      },
+      onFinal: (transcript) => {
+        isListening = false;
         promptInput = transcript;
-        sendPrompt(transcript);
-      }
-    };
-    rec.onerror = () => {
-      isListening = false;
-    };
-    rec.onend = () => {
-      isListening = false;
-    };
-    speechRecognition = rec;
-    isListening = true;
-    rec.start();
+        if (!voiceReplyEnabled) voiceReplyEnabled = true;
+        sendPrompt(transcript, true);
+      },
+      onError: () => {
+        isListening = false;
+      },
+      onEnd: () => {
+        isListening = false;
+        voiceController = null;
+      },
+    });
+    if (voiceController) isListening = true;
+  }
+
+  async function handleGgufFileChange(ev: Event) {
+    const input = ev.currentTarget as HTMLInputElement;
+    const file = input?.files?.[0];
+    if (!file || ggufLoading) return;
+    await triggerGgufLoad({ file });
+  }
+
+  async function triggerGgufLoad(opts: { file?: File; url?: string }) {
+    ggufLoading = true;
+    webLlmError = "";
+    brainMode = "wasm_gguf";
+    try {
+      const info = await loadAiraGgufModel({
+        file: opts.file,
+        url: opts.url,
+        task: ggufTask,
+        onStatus: (s) => (ggufStatus = s),
+        onProgress: (pct) => (ggufStatus = `Loading GGUF… ${pct}%`),
+      });
+      ggufReady = true;
+      ggufStatus = `Ready · ${info.modelName} (${info.arch}, ${ggufTask})`;
+      airaCanvas?.triggerEmote("celebrate");
+    } catch (err) {
+      ggufReady = false;
+      ggufStatus = `Could not load GGUF: ${err instanceof Error ? err.message : String(err)}`;
+    } finally {
+      ggufLoading = false;
+    }
+  }
+
+  function downloadTrainingJsonl() {
+    const jsonl = exportAiraQLogJsonl();
+    const blob = new Blob([jsonl], { type: "application/x-ndjson" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `funnai-aira-training-${new Date().toISOString().slice(0, 10)}.jsonl`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
   async function toggleBrainMode(nextMode: AiraBrainMode) {
     webLlmError = "";
     if (nextMode === "classifier") {
       brainMode = "classifier";
+      return;
+    }
+    if (nextMode === "wasm_gguf") {
+      brainMode = "wasm_gguf";
       return;
     }
     if (nextMode === "canister_llm") {
@@ -333,7 +397,7 @@
     pushAiraLine(line, nextMood, e.detail.action);
   }
 
-  async function sendPrompt(preset?: string) {
+  async function sendPrompt(preset?: string, fromVoice = false) {
     const text = (preset ?? promptInput).trim();
     if (!text || isThinking) return;
     if (!preset) promptInput = "";
@@ -344,25 +408,29 @@
     try {
       const reply = await planAiraTurn(text, {
         brainMode,
+        ggufTask,
         llmCanisterId: customCanisterInput.trim() || detectedLlmCanisters[0],
         isAuthed: !!$store.isAuthed,
         rewardPerChallenge,
         nextDecreaseLabel,
         activeMainersNetwork,
       });
+      qLogCount = typeof localStorage !== "undefined" ? readAiraQLog().length : qLogCount;
       const pct = Math.round(reply.classification.confidence * 100);
       const engineLabel =
-        reply.classification.engine === "webllm"
-          ? "WebGPU LLM"
-          : reply.classification.engine === "canister_llm"
-            ? "Canister LLM"
-            : `Classifier · ${pct}%`;
+        reply.classification.engine === "wasm_gguf"
+          ? `GGUF Wasm · ${pct}%`
+          : reply.classification.engine === "webllm"
+            ? "WebGPU LLM"
+            : reply.classification.engine === "canister_llm"
+              ? "Canister LLM"
+              : `Classifier · ${pct}%`;
       const metaBadge = `${reply.classification.intent.replace(/_/g, " ")} (${engineLabel})`;
       pushAiraLine(reply.answer, reply.mood, reply.action, {
         metaBadge,
         actionCard: reply.actionCard,
       });
-      speakOutLoud(reply.answer);
+      speakOutLoud(reply.answer, fromVoice);
     } finally {
       isThinking = false;
     }
@@ -570,8 +638,8 @@
                 </button>
               </div>
 
-              <!-- 3-Way Brain Switcher: Fast Classifier | WebGPU LLM | On-Chain llama_cpp_canister -->
-              <div class="flex items-center gap-1 rounded-xl border border-white/10 bg-black/30 p-0.5">
+              <!-- 4-Way Brain Switcher: Fast Classifier | GGUF Wasm | WebGPU LLM | On-Chain llama_cpp_canister -->
+              <div class="flex flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-black/30 p-0.5">
                 <button
                   type="button"
                   on:click={() => toggleBrainMode("classifier")}
@@ -580,6 +648,17 @@
                     : 'text-gray-400 hover:text-white'}"
                 >
                   Classifier
+                </button>
+                <button
+                  type="button"
+                  on:click={() => toggleBrainMode("wasm_gguf")}
+                  title="Run a custom .gguf model locally in browser via self-hosted llama.cpp Wasm"
+                  class="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-semibold transition-colors {brainMode === 'wasm_gguf'
+                    ? 'bg-[#FFC943]/20 text-[#FFC943]'
+                    : 'text-gray-400 hover:text-white'}"
+                >
+                  <Cpu class="w-2.5 h-2.5" />
+                  <span>{ggufLoading ? "Loading…" : "GGUF Wasm"}</span>
                 </button>
                 <button
                   type="button"
@@ -606,6 +685,54 @@
                 </button>
               </div>
             </div>
+
+            {#if brainMode === "wasm_gguf"}
+              <div class="rounded-xl border border-[#FFC943]/25 bg-[#FFC943]/5 p-2.5 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#FFC943]">
+                  <span class="font-semibold">Browser llama.cpp Wasm (.gguf · zero CDNs)</span>
+                  <button
+                    type="button"
+                    on:click={downloadTrainingJsonl}
+                    class="inline-flex items-center gap-1 rounded-md border border-[#FFC943]/30 bg-black/30 px-2 py-0.5 text-[10px] text-[#FFC943] hover:bg-[#FFC943]/15"
+                  >
+                    <Download class="w-2.5 h-2.5" />
+                    <span>JSONL ({qLogCount})</span>
+                  </button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <select
+                    bind:value={ggufTask}
+                    class="rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-[11px] text-gray-200 focus:border-[#FFC943]/50 focus:outline-none"
+                  >
+                    <option value="encoder">Encoder (Julia-1.5 / Laya)</option>
+                    <option value="rerank">Classifier / Rerank (Ettin)</option>
+                    <option value="decoder">Decoder Chat (Kev / Julia-2)</option>
+                  </select>
+                  <label class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 px-2.5 py-1 text-[11px] font-medium text-gray-200 cursor-pointer">
+                    <Upload class="w-3 h-3" />
+                    <span>Load .gguf file</span>
+                    <input type="file" accept=".gguf" on:change={handleGgufFileChange} class="hidden" />
+                  </label>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <input
+                    type="url"
+                    bind:value={ggufUrlInput}
+                    placeholder="Or paste .gguf model URL…"
+                    class="flex-1 min-w-0 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1 text-[11px] text-gray-200 placeholder-gray-500 focus:border-[#FFC943]/50 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={ggufLoading || !ggufUrlInput.trim()}
+                    on:click={() => triggerGgufLoad({ url: ggufUrlInput.trim() })}
+                    class="rounded-lg border border-[#FFC943]/30 bg-[#FFC943]/15 px-2.5 py-1 text-[10px] font-semibold text-[#FFC943] hover:bg-[#FFC943]/25 disabled:opacity-40"
+                  >
+                    Load
+                  </button>
+                </div>
+                <p class="text-[10px] text-gray-400">{ggufStatus}</p>
+              </div>
+            {/if}
 
             {#if brainMode === "canister_llm"}
               <div class="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-2.5 space-y-1.5">

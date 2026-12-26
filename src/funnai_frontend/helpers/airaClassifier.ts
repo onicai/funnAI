@@ -42,7 +42,7 @@ export interface AiraExtractedSlots {
 export interface AiraClassificationResult {
   intent: AiraIntent;
   confidence: number; // 0..1
-  engine: "classifier" | "webllm" | "canister_llm";
+  engine: "classifier" | "wasm_gguf" | "webllm" | "canister_llm";
   slots: AiraExtractedSlots;
 }
 
@@ -192,6 +192,15 @@ const INTENT_EXEMPLARS: Record<Exclude<AiraIntent, "unknown">, string[]> = {
     "how can i talk to control my mainers",
   ],
 };
+
+export const VALID_AIRA_INTENTS = Object.keys(INTENT_EXEMPLARS) as Exclude<AiraIntent, "unknown">[];
+
+export function getIntentPrototypes(): { intent: Exclude<AiraIntent, "unknown">; text: string }[] {
+  return VALID_AIRA_INTENTS.map((intent) => ({
+    intent,
+    text: `${intent.replace(/_/g, " ")}: ${INTENT_EXEMPLARS[intent].join("; ")}`,
+  }));
+}
 
 function normalizeText(text: string): string {
   return text
