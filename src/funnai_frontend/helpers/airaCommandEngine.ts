@@ -573,10 +573,13 @@ export async function loadAiraGgufModel(options: {
   onStatus?: (status: string) => void;
   onProgress?: (pct: number) => void;
 }): Promise<{ modelName: string; arch: string; nCtx?: number }> {
-  const runtimePath = "/vendor/wllama-4.1.0/index.min.js";
+  const baseUrl = import.meta.env.BASE_URL?.endsWith("/")
+    ? import.meta.env.BASE_URL
+    : `${import.meta.env.BASE_URL || ""}/`;
+  const runtimePath = `${baseUrl}vendor/wllama-4.1.0/index.min.js`;
   const mod = await import(/* @vite-ignore */ runtimePath);
   const WllamaCtor = mod.Wllama;
-  if (!WllamaCtor) throw new Error("Wllama constructor not found in /vendor/wllama-4.1.0/index.min.js");
+  if (!WllamaCtor) throw new Error(`Wllama constructor not found in ${runtimePath}`);
 
   if (wasmWllama) {
     try {
@@ -588,10 +591,11 @@ export async function loadAiraGgufModel(options: {
   }
   wasmProtoEmbeddings = null;
 
+  const wasmPath = `${baseUrl}vendor/wllama-4.1.0/wllama.wasm`;
   const wllama = new WllamaCtor(
     {
-      default: "/vendor/wllama-4.1.0/wllama.wasm",
-      "single-thread/wllama.wasm": "/vendor/wllama-4.1.0/wllama.wasm",
+      default: wasmPath,
+      "single-thread/wllama.wasm": wasmPath,
     },
     { suppressNativeLog: true, allowOffline: true }
   );
