@@ -25,6 +25,12 @@
   import { MarketplaceService } from "../../helpers/marketplaceService";
   import { MARKETPLACE_ENABLED } from "../../helpers/config/featureFlags";
   import { ArrowUp } from '@lucide/svelte';
+  import {
+    airaProgress,
+    estimateAgentRunwayDays,
+    formatRunwayLabel,
+    updateFleetSnapshotFromAgents,
+  } from "../../stores/airaStore";
 
   $: agentCanisterActors = $store.userMainerCanisterActors;
   $: agentCanistersInfo = $store.userMainerAgentCanistersInfo;
@@ -170,6 +176,9 @@
   $: activeMainers = agents.filter(agent => agent.uiStatus === 'active').length;
   $: inactiveMainers = agents.filter(agent => agent.uiStatus === 'inactive').length;
   $: totalMainers = agents.length;
+  $: if (isAuthenticated && (mainersLoadStatus === 'success' || agents.length > 0)) {
+    updateFleetSnapshotFromAgents(agents);
+  }
 
   // Reactive counters for burn rate distribution
   $: lowBurnRateMainers = agents.filter(agent => agent.cyclesBurnRateSetting === 'Low').length;
@@ -372,6 +381,7 @@
       
       if (backendResult && 'Ok' in backendResult) {
         console.log("Top-up completed successfully");
+        airaProgress.recordTopUp();
       } else if (backendResult && 'Err' in backendResult) {
         console.error("Backend top-up error:", backendResult.Err);
       }
@@ -403,6 +413,7 @@
   }
 
   async function handleBulkTopUpComplete() {
+    airaProgress.recordTopUp();
     try {
       await store.loadUserMainerCanisters();
       agents = await loadAgents();
@@ -1341,13 +1352,15 @@
     {highBurnRateMainers}
     {veryHighBurnRateMainers}
   />
-  <FleetBulkTopUp
-    {agents}
-    {isProtocolActive}
-    isBusy={agentsBeingToppedUp.size > 0 && bulkTopUpIds.length === 0}
-    onStart={handleBulkTopUpStart}
-    onComplete={handleBulkTopUpComplete}
-  />
+  <div id="fleet-topup-anchor">
+    <FleetBulkTopUp
+      {agents}
+      {isProtocolActive}
+      isBusy={agentsBeingToppedUp.size > 0 && bulkTopUpIds.length === 0}
+      onStart={handleBulkTopUpStart}
+      onComplete={handleBulkTopUpComplete}
+    />
+  </div>
 {/if}
 
 <!-- Existing Agents -->
@@ -1447,11 +1460,17 @@
               </div>
               
               <!-- Cycles Balance preview -->
-              <div class="text-sm text-gray-400 truncate max-w-full mt-1">
+              <div class="text-sm text-gray-400 truncate max-w-full mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 {#if $mainerHealthStatuses.get(agent.id)?.isHealthy === false}
                   <span class="opacity-60">Cycles: Unknown (mAIner stopped)</span>
                 {:else}
-                  {formatLargeNumber(agent.cycleBalance / 1_000_000_000_000, 2, false)} TCYCLES
+                  {@const runwayDays = estimateAgentRunwayDays(agent.cycleBalance, agent.cyclesBurnRateSetting)}
+                  <span>{formatLargeNumber(agent.cycleBalance / 1_000_000_000_000, 2, false)} TCYCLES</span>
+                  {#if agent.uiStatus === 'active' && runwayDays !== null}
+                    <span class="text-xs font-medium {runwayDays < 1.5 ? 'text-red-400' : runwayDays < 3 ? 'text-amber-400' : 'text-emerald-400/80'}">
+                      · {formatRunwayLabel(runwayDays)}
+                    </span>
+                  {/if}
                 {/if}
               </div>
               {#if agent.createdAt}

@@ -3,6 +3,7 @@
   import { fade, scale } from 'svelte/transition';
   import { elasticOut } from 'svelte/easing';
   import { CELEBRATION_DURATION } from '../../helpers/config/topUpConfig';
+  import Aira3DCanvas from '../aira/Aira3DCanvas.svelte';
 
   export let isVisible: boolean = false;
   export let amount: string = "0";
@@ -162,15 +163,17 @@
       </div>
 
       <div class="relative">
-        <!-- Party Parrot -->
-        <div class="mb-6 flex justify-center">
-          <div class="relative">
-            <img 
-              src="/party-parrot.gif" 
-              alt="Party Parrot" 
-              class="w-28 h-28 sm:w-32 sm:h-32 object-contain celebration-mascot"
+        <!-- Real 3D Partying Aira -->
+        <div class="mb-4 flex justify-center">
+          <div class="relative w-44 h-44 sm:w-48 sm:h-48 rounded-2xl overflow-hidden">
+            <Aira3DCanvas
+              mood="celebrate"
+              speaking={true}
+              autoRotate={true}
+              cameraPreset="hero"
+              heightClass="h-44 sm:h-48"
+              interactiveHint={false}
             />
-            <div class="absolute inset-0 bg-agent-purple/15 rounded-full blur-xl"></div>
           </div>
         </div>
 
@@ -203,16 +206,6 @@
 {/if}
 
 <style>
-  @keyframes soft-float {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-6px); }
-  }
-
-  .celebration-mascot {
-    animation: soft-float 2.4s ease-in-out infinite;
-    filter: drop-shadow(0 0 18px rgba(139, 124, 246, 0.35));
-  }
-
   @media (max-width: 640px) {
     h1 {
       font-size: 1.5rem;

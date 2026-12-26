@@ -2,6 +2,7 @@
   import { link, router } from 'svelte-spa-router';
   import {
     Bot,
+    Sparkles,
     LayoutDashboard,
     Wallet,
     ShoppingCart,
@@ -14,6 +15,7 @@
 
   const navItems = [
     { href: '/', label: 'mAIners', icon: Bot },
+    { href: '/aira', label: 'Aira 3D', icon: Sparkles },
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/wallet', label: 'Wallet', icon: Wallet },
     { href: '/marketplace', label: 'Marketplace', icon: ShoppingCart },
@@ -22,16 +24,21 @@
 </script>
 
 <div class="sidebar-header font-sans flex flex-col h-full min-h-0 bg-transparent">
-  <div class="px-5 pt-6 pb-4">
+  <div class="px-5 pt-5 pb-4">
     <a
       use:link
       href="/"
-      class="brand-mark inline-block no-underline group"
+      class="brand-mark inline-flex items-center gap-2.5 no-underline group"
       onclick={closeSidebar}
-      aria-label="onicai home"
+      aria-label="funnAI home"
     >
-      <span class="brand-mark-text font-fredoka text-[1.75rem] font-semibold tracking-tight text-white leading-none">
-        onicai
+      <img
+        src="/aira-parrot.png"
+        alt="Aira mascot"
+        class="w-9 h-9 object-contain transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6 drop-shadow-[0_4px_12px_rgba(41,204,253,0.35)]"
+      />
+      <span class="brand-mark-text font-fredoka text-[1.65rem] font-semibold tracking-tight text-white leading-none">
+        funn<span class="text-[#29CCFD]">AI</span>
       </span>
     </a>
   </div>
